@@ -1,0 +1,208 @@
+diff --git a/src/a2091.cpp b/src/a2091.cpp
+index 7313f7c..be29686 100644
+--- a/src/a2091.cpp
++++ b/src/a2091.cpp
+@@ -354,6 +354,8 @@ static void reset_dmac(struct wd_state *wd)
+ 	}
+ }
+ 
++static void aros_wd_irq_raise(void *key) { INTREQ(0x8008); }
++
+ static bool isirq(struct wd_state *wd)
+ {
+ 	if (!wd->enabled)
+@@ -376,7 +378,8 @@ static bool isirq(struct wd_state *wd)
+ 		else
+ 			wd->cdmac.dmac_istr &= ~ISTR_INT_F;
+ 		if ((wd->cdmac.dmac_cntr & SCNTR_INTEN) && (wd->cdmac.dmac_istr & (ISTR_INTS | ISTR_E_INT)))
+-			return true;
++            return amigarom_irq_gate(&wd->wc,true,aros_wd_irq_raise);
++        amigarom_irq_gate(&wd->wc,false,aros_wd_irq_raise);
+ 		break;
+ 		case COMMODORE_DMAC:
+ 		if (wd->cdmac.xt_irq)
+@@ -1037,6 +1040,7 @@ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, boo
+ 		scsi->buffer[0] = 0;
+ 		scsi->status = 0;
+ 		memcpy (scsi->cmd, &wd->wdregs[3], 16);
++        amigarom_irq_begin(wd,scsi,scsi->cmd);
+         int fault=amigarom_storage_fault(scsi->hfd?&scsi->hfd->hfd:NULL,scsi->cmd,true);
+         if(fault) {
+             wd->wd_selected=0;
+@@ -1328,6 +1332,7 @@ static void wd_cmd_sel (struct wd_chip_state *wd, struct wd_state *wds, bool atn
+ 
+ static void wd_cmd_reset (struct wd_chip_state *wd, bool irq)
+ {
++    amigarom_irq_reset(wd);
+     amigarom_dma_release_handle(wd->scsi);
+ 	if(amigarom_storage_enabled()) write_log("STORAGE_CONTROLLER kind=wd event=reset\n");
+ 	int i;
+diff --git a/src/hardfile.cpp b/src/hardfile.cpp
+index 6bbe413..4e322db 100644
+--- a/src/hardfile.cpp
++++ b/src/hardfile.cpp
+@@ -30,6 +30,8 @@
+ #include "ide.h"
+ #include "debug.h"
+ #include "amigarom_storage_test.h"
++#include "events.h"
++#include "custom.h"
+ #include <map>
+ #include <set>
+ #include <vector>
+@@ -199,6 +201,97 @@ void amigarom_dma_release_handle(void *handle)
+     aros_dma_pending.erase(pending);
+ }
+ 
++/* Interrupt-wire tests are independent of data/error fixtures. The target
++ * completes normally: only delivery of the controller IRQ is changed. */
++struct aros_irq_state {
++    unsigned generation=0,cmd=0,lba=0,mode=0;
++    hardfiledata *hfd=NULL;
++    bool requested=false,allowed=false,scheduled=false;
++    void (*raise)(void *)=NULL;
++};
++struct aros_irq_event { void *key; unsigned generation,cmd,lba,mode; hardfiledata *hfd; bool pulse; };
++static std::map<void *,aros_irq_state> aros_irq_states;
++static std::map<hardfiledata *,unsigned> aros_irq_last_write;
++static std::vector<aros_irq_event> aros_irq_events;
++static void aros_irq_log(const char *event,hardfiledata *hfd,unsigned cmd,unsigned lba,unsigned mode)
++{
++    write_log("IRQ_TEST event=%s image=%s lun=%d cmd=%02x lba=%u mode=%u\n",event,hfd->ci.rootdir,hfd->virtual_scsi_lun,cmd,lba,mode);
++}
++static void aros_irq_callback(uae_u32 index)
++{
++    aros_irq_event event=aros_irq_events[index];
++    aros_irq_state &state=aros_irq_states[event.key];
++    if(event.pulse) {
++        aros_irq_log("shared_pulse",event.hfd,event.cmd,event.lba,event.mode);
++        INTREQ(0x8008);return;
++    }
++    if(state.generation!=event.generation || !state.requested) {
++        aros_irq_log("discard",event.hfd,event.cmd,event.lba,event.mode);
++        if(event.mode==4 || event.mode==5) {
++            aros_irq_log("shared_pulse",event.hfd,event.cmd,event.lba,event.mode);
++            INTREQ(0x8008);
++        }
++        return;
++    }
++    state.allowed=true;
++    aros_irq_log("deliver",event.hfd,event.cmd,event.lba,event.mode);
++    if(state.raise) state.raise(event.key);
++    if(event.mode==5) {
++        event.pulse=true;aros_irq_events.push_back(event);
++        event2_newevent2(227*312*2,aros_irq_events.size()-1,aros_irq_callback);
++    }
++}
++void amigarom_irq_begin(void *key,void *handle,const uint8_t *cdb)
++{
++    if(!getenv("AMIGAROM_IRQ_TEST")) return;
++    scsi_data *sd=(scsi_data *)handle;
++    if(!sd || !sd->hfd) return;
++    hardfiledata *hfd=&sd->hfd->hfd;
++    unsigned cmd=cdb[0],lba=(cdb[2]<<24)|(cdb[3]<<16)|(cdb[4]<<8)|cdb[5];
++    if(cmd==0x2a) aros_irq_last_write[hfd]=lba;
++    unsigned mode=0;
++    if(cmd==0x28) {
++        if(lba==88) mode=1;
++        if(lba==89) mode=2;
++        if(lba==90) mode=3;
++        if(lba==91) mode=4;
++        if(lba==92) mode=5;
++        if(lba==93) mode=6;
++    }
++    if(cmd==0x35 && aros_irq_last_write[hfd]==120) { mode=2;lba=120;aros_irq_last_write[hfd]=0; }
++    aros_irq_state &state=aros_irq_states[key];
++    unsigned generation=state.generation+1;
++    state=aros_irq_state();state.generation=generation;state.cmd=cmd;state.lba=lba;state.mode=mode;state.hfd=hfd;
++    if(mode) aros_irq_log("arm",hfd,cmd,lba,mode);
++}
++bool amigarom_irq_gate(void *key,bool level,void (*raise)(void *))
++{
++    if(!getenv("AMIGAROM_IRQ_TEST")) return level;
++    auto found=aros_irq_states.find(key);
++    if(found==aros_irq_states.end() || !found->second.mode) return level;
++    aros_irq_state &state=found->second;
++    state.requested=level;state.raise=raise;
++    if(!level) return false;
++    if(state.allowed) return true;
++    if(!state.scheduled) {
++        state.scheduled=true;
++        aros_irq_log(state.mode==1?"suppress":"defer",state.hfd,state.cmd,state.lba,state.mode);
++        if(state.mode!=1) {
++            aros_irq_event event={key,state.generation,state.cmd,state.lba,state.mode,state.hfd,false};
++            aros_irq_events.push_back(event);
++            unsigned frames=state.mode==2?3:state.mode==4?6:state.mode==6?99:1;
++            event2_newevent2(227*312*frames,aros_irq_events.size()-1,aros_irq_callback);
++        }
++    }
++    return false;
++}
++void amigarom_irq_reset(void *key)
++{
++    if(!getenv("AMIGAROM_IRQ_TEST")) return;
++    auto found=aros_irq_states.find(key);
++    if(found!=aros_irq_states.end()) { found->second.generation++;found->second.requested=false; }
++}
++
+ #ifdef WITH_CHD
+ #include "archivers/chd/chdtypes.h"
+ #include "archivers/chd/chd.h"
+diff --git a/src/include/amigarom_storage_test.h b/src/include/amigarom_storage_test.h
+index 79065e3..02b8f78 100644
+--- a/src/include/amigarom_storage_test.h
++++ b/src/include/amigarom_storage_test.h
+@@ -14,4 +14,7 @@ int amigarom_dma_checkpoint(struct hardfiledata *, const uint8_t *, unsigned);
+ int amigarom_dma_limit_handle(void *);
+ int amigarom_dma_checkpoint_handle(void *, unsigned);
+ void amigarom_dma_release_handle(void *);
++void amigarom_irq_begin(void *,void *,const uint8_t *);
++bool amigarom_irq_gate(void *,bool,void (*)(void *));
++void amigarom_irq_reset(void *);
+ #endif
+diff --git a/src/ncr_scsi.cpp b/src/ncr_scsi.cpp
+index 1aaccc4..bba5c6e 100644
+--- a/src/ncr_scsi.cpp
++++ b/src/ncr_scsi.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include "sysconfig.h"
+ #include "sysdeps.h"
++#include "amigarom_storage_test.h"
+ 
+ #ifdef NCR
+ 
+@@ -274,10 +275,12 @@ int pci_dma_rw(PCIDevice *dev, dma_addr_t addr, void *buf, dma_addr_t len, DMADi
+ }
+ /* 710 */
+ 
++static void aros_ncr_irq_raise(void *key) { ncr_state *ncr=(ncr_state *)key;ncr->irq=true;ncr->irq_func(1); }
++
+ void pci710_set_irq(PCIDevice *pci_dev, int level)
+ {
+ 	struct ncr_state *ncr = (struct ncr_state*)pci_dev;
+-	ncr->irq = level != 0;
++	ncr->irq = amigarom_irq_gate(pci_dev,level!=0,aros_ncr_irq_raise);
+ 	ncr->irq_func(ncr->irq);
+ }
+ 
+diff --git a/src/qemuvga/lsi53c710.cpp b/src/qemuvga/lsi53c710.cpp
+index 5c99b5e..2dcd7a4 100644
+--- a/src/qemuvga/lsi53c710.cpp
++++ b/src/qemuvga/lsi53c710.cpp
+@@ -283,6 +283,7 @@ static inline int lsi_irq_on_rsl(LSIState710 *s)
+ 
+ static void lsi_soft_reset(LSIState710 *s)
+ {
++    amigarom_irq_reset(PCI_DEVICE(s));
+     DPRINTF("Reset\n");
+     s->carry = 0;
+     s->msg_action = 0;
+@@ -762,6 +763,7 @@ static void lsi_do_command(LSIState710 *s)
+         return;
+     }
+ 
++    amigarom_irq_begin(PCI_DEVICE(s),dev->handle,buf);
+     int fault=amigarom_storage_fault_handle(dev->handle,buf,true);
+     if(fault) {
+         lsi_disconnect(s);

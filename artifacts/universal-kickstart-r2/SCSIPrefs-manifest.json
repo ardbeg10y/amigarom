@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-23",
+  "milestone": "r24 disk-full and short-write recovery",
+  "rom_banks_reused_from": "artifacts/prefs-r21",
+  "rom_banks": {
+    "aros-amiga-m68k-rom.bin": "1f64b1d00d6f1f590c9ca6ddefa4c5c88af768a25dff403058ba752c389c5e03",
+    "aros-amiga-m68k-ext.bin": "5ca956db377d997b58a33c69c78bd1344e119cdf732653ddc9275377cc594980"
+  },
+  "binary": "SCSIPrefs",
+  "binary_sha256": "d085e76df7217b2d44020543e3fe92be4d16ffbba45bfe88dcfb0e43041abcb2",
+  "source_files": {
+    "scsi_prefs.c": "23861d860ede248cdc28526fb55f1710ae9dc5853d73c5b333da367d562ac68b",
+    "native_scsi_deadlines.h": "551a7a3fa4e78e086d34d22d104bd7b9076ee94f45c467f175910450ce336fe5"
+  },
+  "source_license": "Original utility MIT; ABI header APL 1.1; linked AROS runtime retains upstream licenses.",
+  "recipe": "tools/run_prefs_space.py and tools/write_prefs_space_report.py",
+  "fault_injection": "Short writes are injected only by SCSIPrefsTest, which is separate from this package."
+}

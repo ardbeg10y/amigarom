@@ -1,0 +1,27 @@
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+index 30509042..0f36b26b 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+@@ -20,9 +20,10 @@
+ #include LC_LIBDEFS_FILE
+ 
+ /* Register numbers use the manual's little-endian/SCRIPTS numbering.
+- * The A4000T wires the chip for big-endian CPU byte lanes. */
+-static UBYTE nr(ULONG r) { return *(volatile UBYTE *)(0x00dd0000+(r^3)); }
+-static void nw(ULONG r,UBYTE v) { *(volatile UBYTE *)(0x00dd0000+(r^3))=v; }
++ * The A4000T's NCR register window starts at DD0040 and wires the chip for
++ * big-endian CPU byte lanes. DD0000 itself is not the register window. */
++static UBYTE nr(ULONG r) { return *(volatile UBYTE *)(0x00dd0040+(r^3)); }
++static void nw(ULONG r,UBYTE v) { *(volatile UBYTE *)(0x00dd0040+(r^3))=v; }
+ static ULONG nr32(ULONG r) { ULONG i,v=0; for(i=0;i<4;i++) v|=(ULONG)nr(r+i)<<(i*8); return v; }
+ static void nw32(ULONG r,ULONG v) { ULONG i; for(i=0;i<4;i++) nw(r+i,v>>(i*8)); }
+ #define DONE 0x4e43524fUL
+@@ -43,7 +44,7 @@ static BOOL controller_present(void)
+     nw32(0x34,0xeca86420);
+     if(nr32(0x34)!=0xeca86420) { nw32(0x34,saved); return FALSE; }
+     nw32(0x34,saved);
+-    bug("[A4000TSCSI] NCR53C710 revision %lu at 00dd0000\n",(ULONG)revision);
++    bug("[A4000TSCSI] NCR53C710 revision %lu at 00dd0040\n",(ULONG)revision);
+     return TRUE;
+ }
+ 

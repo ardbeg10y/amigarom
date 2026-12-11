@@ -1,0 +1,30 @@
+{
+  "guest_source_sha256": "37d57d705f56d8d3df19d0ebf1a310d474e49a3c50a5e948b0d897e682bf7eb3",
+  "guest_hunk_sha256": "27a5a894c0c9e1a0944fe345cc5ffd5fd8e4409666e4b5856067292b32f17494",
+  "disks": [
+    {
+      "target": 0,
+      "sectors": 32768,
+      "image": "/home/jsopanen/.cache/amigarom/ncr-media/target-0/native-test.hdf",
+      "sha256": "fbc1d182b15986b1d4215f37ce3e96289cb0e67333f4ca6333d9a85fa86b68a8"
+    },
+    {
+      "target": 2,
+      "sectors": 49152,
+      "image": "/home/jsopanen/.cache/amigarom/ncr-media/target-2/native-test.hdf",
+      "sha256": "ddd55a95819508fef67f71f7beb8ef221dadd080d2f57915301e4170264e4352"
+    },
+    {
+      "target": 5,
+      "sectors": 65536,
+      "image": "/home/jsopanen/.cache/amigarom/ncr-media/target-5/native-test.hdf",
+      "sha256": "7a3efd09bb1e64e0a5429383751a031d72b76343f6e1fffa4414e0b5178de23d"
+    },
+    {
+      "target": 6,
+      "sectors": 81920,
+      "image": "/home/jsopanen/.cache/amigarom/ncr-media/target-6/native-test.hdf",
+      "sha256": "6b85bf7e4c237c86f039bd7c99c927fd53742eb4a48f8d1f5fbb73cf1cb1de04"
+    }
+  ]
+}

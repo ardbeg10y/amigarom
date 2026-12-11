@@ -1,0 +1,48 @@
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+index 0f36b26b..a4e93432 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+@@ -120,11 +120,19 @@ static int init(LIBBASETYPEPTR b)
+     ULONG target;
+     InitSemaphore(&b->lock);
+     if(!controller_present()) return TRUE;
++    /* Non-NCR models only retain the small device base. In particular,
++     * leave scarce stock-machine chip RAM to their native boot handlers. */
++    b->units=AllocMem(sizeof(*b->units)*7,MEMF_PUBLIC|MEMF_CLEAR);
++    if(!b->units) return TRUE;
+     b->dma=AllocMem(sizeof(*b->dma),MEMF_CHIP|MEMF_CLEAR);
+-    if(!b->dma) return TRUE;
++    if(!b->dma) { FreeMem(b->units,sizeof(*b->units)*7); b->units=NULL; return TRUE; }
+     reset_controller();
+     ExpansionBase=(APTR)OpenLibrary("expansion.library",0);
+-    if(!ExpansionBase) { FreeMem(b->dma,sizeof(*b->dma)); b->dma=NULL; return TRUE; }
++    if(!ExpansionBase) {
++        FreeMem(b->dma,sizeof(*b->dma)); b->dma=NULL;
++        FreeMem(b->units,sizeof(*b->units)*7); b->units=NULL;
++        return TRUE;
++    }
+     for(target=0;target<7;target++) {
+         struct NCRUnit *u=&b->units[target];
+         UBYTE cdb[10]={0x25};
+@@ -155,7 +163,7 @@ ADD2INITLIB(init,0);
+ 
+ static int open_device(LIBBASETYPEPTR b,struct IOStdReq *io,ULONG unit,ULONG flags)
+ {
+-    if(unit>=7 || !b->units[unit].present) return FALSE;
++    if(!b->units || unit>=7 || !b->units[unit].present) return FALSE;
+     io->io_Unit=&b->units[unit].unit;
+     return TRUE;
+ }
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+index ddd72103..5b547f0e 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+@@ -19,7 +19,7 @@ struct NCRDMA {
+ };
+ struct NativeNCRBase {
+     struct Device device;
+-    struct NCRUnit units[7];
++    struct NCRUnit *units;
+     struct SignalSemaphore lock;
+     struct NCRDMA *dma;
+ };

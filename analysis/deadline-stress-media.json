@@ -1,0 +1,50 @@
+{
+  "source_sha256": "29aa6db5725abd664c3014076a08bdefd92bd9ba5e7c1f44f6fe9ef0c87a79ac",
+  "fixtures": [
+    {
+      "name": "wd",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/deadline-stress-media-v2/wd/rdb/native-test.hdf",
+      "sha256": "5b0c36a7aa130d96a9d897e170ca05db7ca69ada70a0b119925b013da740f994",
+      "hunk_sha256": "d1f56051db6a8f8f368e2c7427cd3a23765b04a5703161489210466c72cafa1a"
+    },
+    {
+      "name": "wd-lun1",
+      "device": "scsi_a3000.device",
+      "unit": 10,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/deadline-stress-media-v2/wd-lun1/rdb/native-test.hdf",
+      "sha256": "c967846424213f9fb87ab44328ccc13306ecc1259ad77c2aa02208258237df88",
+      "hunk_sha256": "d1f56051db6a8f8f368e2c7427cd3a23765b04a5703161489210466c72cafa1a"
+    },
+    {
+      "name": "ncr",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/deadline-stress-media-v2/ncr/rdb/native-test.hdf",
+      "sha256": "15ba62758fd7a9e1900d126ca5300a427bca13395c957c9ddc79ad5d6510360f",
+      "hunk_sha256": "d1f56051db6a8f8f368e2c7427cd3a23765b04a5703161489210466c72cafa1a"
+    },
+    {
+      "name": "wd-control",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "control": true,
+      "image": "/home/jsopanen/.cache/amigarom/deadline-stress-media-v2/wd-control/rdb/native-test.hdf",
+      "sha256": "f953ec4f5bdaa1ee34bfd2e3ba69108c23918f82a4097425919bb84ee0102bce",
+      "hunk_sha256": "d1f56051db6a8f8f368e2c7427cd3a23765b04a5703161489210466c72cafa1a"
+    },
+    {
+      "name": "ncr-control",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "control": true,
+      "image": "/home/jsopanen/.cache/amigarom/deadline-stress-media-v2/ncr-control/rdb/native-test.hdf",
+      "sha256": "f9509bd17874c7a529bd01ce84478a29c5722579bb9381402c059801e75b2abe",
+      "hunk_sha256": "d1f56051db6a8f8f368e2c7427cd3a23765b04a5703161489210466c72cafa1a"
+    }
+  ]
+}

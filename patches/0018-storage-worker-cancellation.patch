@@ -1,0 +1,397 @@
+diff --git a/arch/m68k-amiga/devs/native_storage_queue.h b/arch/m68k-amiga/devs/native_storage_queue.h
+new file mode 100644
+index 00000000..6f56b0b0
+--- /dev/null
++++ b/arch/m68k-amiga/devs/native_storage_queue.h
+@@ -0,0 +1,95 @@
++/* Original native storage request queue. AROS Public License 1.1.
++ * Classic m68k is uniprocessor: Disable serializes ownership with IRQ callers.
++ * Only the worker touches controller registers or the DMA bounce buffer.
++ */
++#ifndef AMIGAROM_NATIVE_STORAGE_QUEUE_H
++#define AMIGAROM_NATIVE_STORAGE_QUEUE_H
++#include <exec/tasks.h>
++#include <exec/ports.h>
++#include <exec/io.h>
++#include <exec/errors.h>
++#include <exec/memory.h>
++#include <utility/tagitem.h>
++#include <clib/alib_protos.h>
++
++struct NativeStorageQueue {
++    struct MsgPort port;
++    struct IOStdReq *active;
++    volatile BOOL cancelled;
++};
++
++static BOOL storage_start(struct NativeStorageQueue **slot,APTR entry,APTR base,CONST_STRPTR name)
++{
++    struct NativeStorageQueue *q=AllocMem(sizeof(*q),MEMF_PUBLIC|MEMF_CLEAR);
++    struct Task *task;
++    struct TagItem tags[]={
++        {TASKTAG_PC,(IPTR)entry},{TASKTAG_NAME,(IPTR)name},
++        {TASKTAG_PRI,0},{TASKTAG_STACKSIZE,8192},
++        {TASKTAG_ARG1,(IPTR)base},{TAG_DONE,0}};
++    if(!q) return FALSE;
++    NEWLIST(&q->port.mp_MsgList);
++    q->port.mp_Node.ln_Type=NT_MSGPORT;
++    q->port.mp_Flags=PA_SIGNAL;
++    q->port.mp_SigBit=SIGBREAKB_CTRL_F;
++    *slot=q;
++    task=NewCreateTaskA(tags);
++    if(!task) { *slot=NULL;FreeMem(q,sizeof(*q));return FALSE; }
++    q->port.mp_SigTask=task;
++    return TRUE;
++}
++
++static void storage_enqueue(struct NativeStorageQueue *q,struct IOStdReq *io)
++{
++    io->io_Flags &= ~IOF_QUICK;
++    io->io_Error=0;io->io_Actual=0;
++    io->io_Message.mn_Node.ln_Type=NT_MESSAGE;
++    PutMsg(&q->port,&io->io_Message);
++}
++
++static struct IOStdReq *storage_next(struct NativeStorageQueue *q)
++{
++    struct IOStdReq *io;
++    Disable();
++    io=(APTR)GetMsg(&q->port);
++    if(io) { q->active=io;q->cancelled=FALSE; }
++    Enable();
++    return io;
++}
++
++static BOOL storage_cancelled(struct NativeStorageQueue *q)
++{
++    return q && q->cancelled;
++}
++
++static void storage_finish(struct NativeStorageQueue *q,struct IOStdReq *io)
++{
++    Disable();
++    if(q->cancelled) io->io_Error=IOERR_ABORTED;
++    q->active=NULL;
++    ReplyMsg(&io->io_Message);
++    Enable();
++}
++
++static LONG storage_abort(struct NativeStorageQueue *q,struct IORequest *request)
++{
++    struct Node *node;
++    if(!q) return IOERR_NOCMD;
++    Disable();
++    if((APTR)q->active==request) {
++        /* The worker stops DMA, then replies. Never touch registers here. */
++        q->cancelled=TRUE;
++    } else {
++        for(node=q->port.mp_MsgList.lh_Head;node->ln_Succ;node=node->ln_Succ) {
++            if(node==&request->io_Message.mn_Node) {
++                Remove(node);
++                request->io_Error=IOERR_ABORTED;
++                ((struct IOStdReq *)request)->io_Actual=0;
++                ReplyMsg(&request->io_Message);
++                break;
++            }
++        }
++    }
++    Enable();
++    return 0; /* Already complete or not owned: leave request untouched. */
++}
++#endif
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index c712b55d..d36e8da3 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -18,6 +18,8 @@
+ #include <string.h>
+ #include "native_scsi.h"
+ #include LC_LIBDEFS_FILE
++#include "../native_storage_queue.h"
++static void storage_worker(LIBBASETYPEPTR b);
+ 
+ #define ASR (*(volatile UBYTE *)0x00dd0041)
+ #define DATA (*(volatile UBYTE *)0x00dd0043)
+@@ -25,10 +27,11 @@
+ #define DMAL(off) (*(volatile ULONG *)(0x00dd0000 + (off)))
+ static void wr(UBYTE reg, UBYTE value) { ASR = reg; DATA = value; }
+ static UBYTE rd(UBYTE reg) { ASR = reg; return DATA; }
+-static int wait_status(void)
++static int wait_status(struct NativeSCSIBase *b)
+ {
+     ULONG budget = 20000000;
+     while (budget--) {
++        if(b && storage_cancelled(b->queue)) return -2;
+         if (ASR & 0x80) return rd(0x17);
+         if (budget == 18000000)
+             bug("[A3000SCSI] completion pending after initial poll window\n");
+@@ -43,7 +46,7 @@ static BOOL reset_controller(void)
+     DMAW(0x3e)=0;
+     for(i=0;i<8 && (ASR&0x80);i++) (void)rd(0x17);
+     wr(0,7);wr(0x18,0);
+-    status=wait_status();
++    status=wait_status(NULL);
+     wr(0,7);
+     return status==0 || status==1;
+ }
+@@ -71,9 +74,10 @@ static LONG raw_command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, cons
+         DMAW(0x12) = 0;
+     }
+     wr(0x18, 0x08); /* select with ATN and transfer */
+-    status = wait_status();
++    status = wait_status(b);
+     DMAW(0x3e) = 0;
+     CacheClearU();
++    if (status == -2) return IOERR_ABORTED;
+     if (status == 0x42) return HFERR_SelTimeout;
+     if (status != 0x16) {
+         bug("[A3000SCSI] target %lu LUN %lu command %02lx status %02lx phase %02lx\n",
+@@ -136,13 +140,12 @@ static int init(LIBBASETYPEPTR b)
+     IPTR pp[24] = {0};
+     struct DeviceNode *node;
+     ULONG target, lun;
+-    InitSemaphore(&b->lock);
+     if (!is_a3000()) return TRUE;
+     b->dma = AllocMem(512, MEMF_CHIP | MEMF_CLEAR);
+     if (!b->dma) return TRUE;
+     DMAW(0x0a) = 0;
+     wr(0, 7); wr(0x18, 0);
+-    if (wait_status() < 0) goto absent;
++    if (wait_status(NULL) < 0) goto absent;
+     wr(0, 7);
+     ExpansionBase = (APTR)OpenLibrary("expansion.library", 0);
+     if (!ExpansionBase) return TRUE;
+@@ -175,6 +178,7 @@ static int init(LIBBASETYPEPTR b)
+         if (node) AddBootNode(0, ADNF_STARTPROC, node, NULL);
+     }
+     CloseLibrary((APTR)ExpansionBase);
++    storage_start(&b->queue,storage_worker,b,"scsi_a3000.device worker");
+     return TRUE;
+ absent:
+     FreeMem(b->dma, 512); b->dma = NULL;
+@@ -185,7 +189,7 @@ ADD2INITLIB(init, 0);
+ static int open_device(LIBBASETYPEPTR b, struct IOStdReq *io, ULONG unit, ULONG flags)
+ {
+     ULONG target = unit % 10, lun = unit / 10;
+-    if (target >= 7 || lun >= 8 || !b->units[lun * 8 + target].present) return FALSE;
++    if (!b->queue || target >= 7 || lun >= 8 || !b->units[lun * 8 + target].present) return FALSE;
+     io->io_Unit = &b->units[lun * 8 + target].unit;
+     return TRUE;
+ }
+@@ -193,13 +197,10 @@ static int close_device(LIBBASETYPEPTR b, struct IORequest *io) { return TRUE; }
+ ADD2OPENDEV(open_device, 0);
+ ADD2CLOSEDEV(close_device, 0);
+ 
+-AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPTR, LIBBASE, 5, A3000SCSI)
++static void perform_io(LIBBASETYPEPTR b,struct IOStdReq *io)
+ {
+-    AROS_LIBFUNC_INIT
+-    struct IOStdReq *io = (APTR)request;
+     struct NativeSCSIUnit *u = (APTR)io->io_Unit;
+     io->io_Error = 0; io->io_Actual = 0;
+-    ObtainSemaphore(&LIBBASE->lock);
+     switch (io->io_Command) {
+     case CMD_READ: case CMD_WRITE: {
+         ULONG sector = io->io_Offset / 512, count = io->io_Length / 512, i;
+@@ -207,14 +208,15 @@ AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPT
+         BOOL writing = io->io_Command == CMD_WRITE;
+         if ((io->io_Length && !data) || (io->io_Length & 511) || (io->io_Offset & 511) || sector >= u->blocks || count > u->blocks - sector) { io->io_Error = IOERR_BADLENGTH; break; }
+         for (i = 0; i < count; i++, sector++) {
++            if(storage_cancelled(b->queue)) { io->io_Error=IOERR_ABORTED;break; }
+             UBYTE cdb[12] = {0};
+             cdb[0] = writing ? 0x2a : 0x28;
+             cdb[2] = sector >> 24; cdb[3] = sector >> 16; cdb[4] = sector >> 8; cdb[5] = sector;
+             cdb[8] = 1;
+-            if (writing) CopyMem(data + i * 512, LIBBASE->dma, 512);
+-            io->io_Error = command(LIBBASE, u, cdb, 512, writing);
++            if (writing) CopyMem(data + i * 512, b->dma, 512);
++            io->io_Error = command(b, u, cdb, 512, writing);
+             if (io->io_Error) break;
+-            if (!writing) CopyMem(LIBBASE->dma, data + i * 512, 512);
++            if (!writing) CopyMem(b->dma, data + i * 512, 512);
+             io->io_Actual += 512;
+         }
+         break;
+@@ -231,19 +233,35 @@ AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPT
+     case TD_GETDRIVETYPE: io->io_Actual = DRIVE3_5; break;
+     case CMD_UPDATE: {
+         UBYTE cdb[12]={0x35}; /* whole medium, IMMED=0 */
+-        io->io_Error=command(LIBBASE,u,cdb,0,FALSE);
++        io->io_Error=command(b,u,cdb,0,FALSE);
+         break;
+     }
+     case CMD_CLEAR: case TD_MOTOR: case TD_CHANGESTATE: case TD_PROTSTATUS: case TD_CHANGENUM: break;
+     default: io->io_Error = IOERR_NOCMD;
+     }
+-    ReleaseSemaphore(&LIBBASE->lock);
+-    if (!(io->io_Flags & IOF_QUICK)) ReplyMsg(&io->io_Message);
++}
++
++static void storage_worker(LIBBASETYPEPTR b)
++{
++    struct IOStdReq *io;
++    for(;;) {
++        while((io=storage_next(b->queue))) {
++            perform_io(b,io);
++            storage_finish(b->queue,io);
++        }
++        Wait(1UL<<SIGBREAKB_CTRL_F);
++    }
++}
++
++AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPTR, LIBBASE, 5, A3000SCSI)
++{
++    AROS_LIBFUNC_INIT
++    storage_enqueue(LIBBASE->queue,(APTR)request);
+     AROS_LIBFUNC_EXIT
+ }
+ AROS_LH1(LONG, AbortIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPTR, LIBBASE, 6, A3000SCSI)
+ {
+     AROS_LIBFUNC_INIT
+-    return IOERR_NOCMD;
++    return storage_abort(LIBBASE->queue,request);
+     AROS_LIBFUNC_EXIT
+ }
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+index 4411dd29..beb94cf3 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+@@ -13,7 +13,7 @@ struct NativeSCSIUnit {
+ struct NativeSCSIBase {
+     struct Device device;
+     struct NativeSCSIUnit units[64];
+-    struct SignalSemaphore lock;
++    struct NativeStorageQueue *queue;
+     UBYTE *dma;
+ };
+ #endif
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+index 6a800445..9f270097 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+@@ -18,6 +18,8 @@
+ #include <string.h>
+ #include "native_ncr.h"
+ #include LC_LIBDEFS_FILE
++#include "../native_storage_queue.h"
++static void storage_worker(LIBBASETYPEPTR b);
+ 
+ /* Register numbers use the manual's little-endian/SCRIPTS numbering.
+  * The A4000T's NCR register window starts at DD0040 and wires the chip for
+@@ -99,6 +101,7 @@ static LONG raw_command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb
+     /* DSP starts on its most significant byte write. Write LSB first. */
+     nw32(0x2c,(ULONG)s);
+     for(budget=0;budget<20000000;budget++) {
++        if(storage_cancelled(b->queue)) { reset_controller();return IOERR_ABORTED; }
+         istat=nr(0x21);
+         if(istat&3) {
+             if(istat&1) dstat=nr(0x0c);
+@@ -151,7 +154,6 @@ static int init(LIBBASETYPEPTR b)
+ {
+     struct ExpansionBase *ExpansionBase;
+     ULONG target;
+-    InitSemaphore(&b->lock);
+     if(!controller_present()) return TRUE;
+     /* Non-NCR models only retain the small device base. In particular,
+      * leave scarce stock-machine chip RAM to their native boot handlers. */
+@@ -190,13 +192,14 @@ static int init(LIBBASETYPEPTR b)
+         if(node) AddBootNode(0,ADNF_STARTPROC,node,NULL);
+     }
+     CloseLibrary((APTR)ExpansionBase);
++    storage_start(&b->queue,storage_worker,b,"scsi_a4000t.device worker");
+     return TRUE;
+ }
+ ADD2INITLIB(init,0);
+ 
+ static int open_device(LIBBASETYPEPTR b,struct IOStdReq *io,ULONG unit,ULONG flags)
+ {
+-    if(!b->units || unit>=7 || !b->units[unit].present) return FALSE;
++    if(!b->queue || !b->units || unit>=7 || !b->units[unit].present) return FALSE;
+     io->io_Unit=&b->units[unit].unit;
+     return TRUE;
+ }
+@@ -204,13 +207,10 @@ static int close_device(LIBBASETYPEPTR b,struct IORequest *io) { return TRUE; }
+ ADD2OPENDEV(open_device,0);
+ ADD2CLOSEDEV(close_device,0);
+ 
+-AROS_LH1(void,BeginIO,AROS_LHA(struct IORequest *,request,A1),LIBBASETYPEPTR,LIBBASE,5,A4000TSCSI)
++static void perform_io(LIBBASETYPEPTR b,struct IOStdReq *io)
+ {
+-    AROS_LIBFUNC_INIT
+-    struct IOStdReq *io=(APTR)request;
+     struct NCRUnit *u=(APTR)io->io_Unit;
+     io->io_Error=0;io->io_Actual=0;
+-    ObtainSemaphore(&LIBBASE->lock);
+     switch(io->io_Command) {
+     case CMD_READ:case CMD_WRITE: {
+         ULONG sector=io->io_Offset/512,count=io->io_Length/512,i;
+@@ -218,12 +218,13 @@ AROS_LH1(void,BeginIO,AROS_LHA(struct IORequest *,request,A1),LIBBASETYPEPTR,LIB
+         BOOL writing=io->io_Command==CMD_WRITE;
+         if((io->io_Length&&!data)||(io->io_Length&511)||(io->io_Offset&511)||sector>=u->blocks||count>u->blocks-sector) { io->io_Error=IOERR_BADLENGTH;break; }
+         for(i=0;i<count;i++,sector++) {
++            if(storage_cancelled(b->queue)) { io->io_Error=IOERR_ABORTED;break; }
+             UBYTE cdb[10]={0};
+             cdb[0]=writing?0x2a:0x28;cdb[2]=sector>>24;cdb[3]=sector>>16;cdb[4]=sector>>8;cdb[5]=sector;cdb[8]=1;
+-            if(writing) CopyMem(data+i*512,LIBBASE->dma->data,512);
+-            io->io_Error=command(LIBBASE,u->target,cdb,10,512,writing);
++            if(writing) CopyMem(data+i*512,b->dma->data,512);
++            io->io_Error=command(b,u->target,cdb,10,512,writing);
+             if(io->io_Error) break;
+-            if(!writing) CopyMem(LIBBASE->dma->data,data+i*512,512);
++            if(!writing) CopyMem(b->dma->data,data+i*512,512);
+             io->io_Actual+=512;
+         }
+         break;
+@@ -238,19 +239,35 @@ AROS_LH1(void,BeginIO,AROS_LHA(struct IORequest *,request,A1),LIBBASETYPEPTR,LIB
+     case TD_GETDRIVETYPE:io->io_Actual=DRIVE3_5;break;
+     case CMD_UPDATE: {
+         UBYTE cdb[10]={0x35};
+-        io->io_Error=command(LIBBASE,u->target,cdb,10,0,FALSE);
++        io->io_Error=command(b,u->target,cdb,10,0,FALSE);
+         break;
+     }
+     case CMD_CLEAR:case TD_MOTOR:case TD_CHANGESTATE:case TD_PROTSTATUS:case TD_CHANGENUM:break;
+     default:io->io_Error=IOERR_NOCMD;
+     }
+-    ReleaseSemaphore(&LIBBASE->lock);
+-    if(!(io->io_Flags&IOF_QUICK)) ReplyMsg(&io->io_Message);
++}
++
++static void storage_worker(LIBBASETYPEPTR b)
++{
++    struct IOStdReq *io;
++    for(;;) {
++        while((io=storage_next(b->queue))) {
++            perform_io(b,io);
++            storage_finish(b->queue,io);
++        }
++        Wait(1UL<<SIGBREAKB_CTRL_F);
++    }
++}
++
++AROS_LH1(void,BeginIO,AROS_LHA(struct IORequest *,request,A1),LIBBASETYPEPTR,LIBBASE,5,A4000TSCSI)
++{
++    AROS_LIBFUNC_INIT
++    storage_enqueue(LIBBASE->queue,(APTR)request);
+     AROS_LIBFUNC_EXIT
+ }
+ AROS_LH1(LONG,AbortIO,AROS_LHA(struct IORequest *,request,A1),LIBBASETYPEPTR,LIBBASE,6,A4000TSCSI)
+ {
+     AROS_LIBFUNC_INIT
+-    return IOERR_NOCMD;
++    return storage_abort(LIBBASE->queue,request);
+     AROS_LIBFUNC_EXIT
+ }
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+index 5b547f0e..78e7e7d2 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+@@ -20,7 +20,7 @@ struct NCRDMA {
+ struct NativeNCRBase {
+     struct Device device;
+     struct NCRUnit *units;
+-    struct SignalSemaphore lock;
++    struct NativeStorageQueue *queue;
+     struct NCRDMA *dma;
+ };
+ #endif

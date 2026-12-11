@@ -1,0 +1,1 @@
+Superseded development candidate. Current validated ROM banks are in artifacts/current. See analysis/AUDIO-MEDIA-SCSI.md for exact tested hashes, failures fixed, and limits.

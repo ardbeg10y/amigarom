@@ -1,0 +1,40 @@
+{
+  "source_sha256": {
+    "scsi_prefs.c": "9ace2ef26df8107eabaa04474a425fd53348b8d252a0607404272147fcfeaaa8",
+    "guest_scsi_persistence.c": "fe8c9bef3df2292b3c6a7762788d6d918342b9e2ee6d7d7cedada767749e6b93",
+    "native_scsi_deadlines.h": "551a7a3fa4e78e086d34d22d104bd7b9076ee94f45c467f175910450ce336fe5"
+  },
+  "binaries": {
+    "SCSIPrefs": {
+      "path": "/home/jsopanen/.cache/amigarom/scsi-prefs-media-v4/SCSIPrefs",
+      "sha256": "f8a4d93f61e9a5e7807b438a0aa8a662c6a31e1dd25d2afc3af30fe3658cd63f"
+    },
+    "GuestPersistence": {
+      "path": "/home/jsopanen/.cache/amigarom/scsi-prefs-media-v4/GuestPersistence",
+      "sha256": "71a053510429d74c70862a856c930d412eb138fb940304fb2b92e33880c1cb40"
+    }
+  },
+  "fixtures": [
+    {
+      "name": "wd",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "image": "/home/jsopanen/.cache/amigarom/scsi-prefs-media-v4/wd/rdb/native-test.hdf",
+      "sha256": "9493bda3e50778e0948710b8d9734b2efb5ca4b7caf7f0fe582dfaee584fddc4"
+    },
+    {
+      "name": "wd-lun1",
+      "device": "scsi_a3000.device",
+      "unit": 10,
+      "image": "/home/jsopanen/.cache/amigarom/scsi-prefs-media-v4/wd-lun1/rdb/native-test.hdf",
+      "sha256": "352de6c480a0604dd9fd7c96ec85eb7472f847ca7316b9c5ef2f2819adf31c5c"
+    },
+    {
+      "name": "ncr",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "image": "/home/jsopanen/.cache/amigarom/scsi-prefs-media-v4/ncr/rdb/native-test.hdf",
+      "sha256": "6fbe62036a8e3e4777bf37bd9fbec1beff86429eaf8b66312b82ecf5c2ca32c4"
+    }
+  ]
+}

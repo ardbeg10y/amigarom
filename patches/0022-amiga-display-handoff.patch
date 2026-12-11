@@ -1,0 +1,52 @@
+diff --git a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
+index 02bc6895..6ea9947a 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
++++ b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
+@@ -281,6 +281,7 @@ VOID resetmode(struct amigavideo_staticdata *csd)
+ 
+     D(bug("[AmigaVideo] %s()\n", __func__));
+ 
++    UWORD raster_dma = custom->dmaconr & 0x0100;
+     custom->dmacon = 0x0100;
+     csd->palmode = (GfxBase->DisplayFlags & NTSC) == 0;
+     setpalntsc(csd);
+@@ -290,6 +291,11 @@ VOID resetmode(struct amigavideo_staticdata *csd)
+     custom->copjmp2 = 0;
+ 
+     resetcustom(csd);
++
++    /* The null view has no bitplanes. Preserve the caller's raster DMA
++     * state for programs that install their own display after LoadView. */
++    if (raster_dma)
++        custom->dmacon = 0x8000 | raster_dma;
+ }
+ 
+ static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm,  struct copper2data *c2d, LONG offset, BOOL odd)
+@@ -1612,8 +1618,12 @@ static VOID gfx_vblank_detachbm(struct amigavideo_staticdata *csd, struct amigab
+             D(bug("[AmigaVideo] %s: Nothing left to display!\n", __func__);)
+ 
+             /* for our safety load the backup copperlist... */
++            volatile struct Custom *custom = (struct Custom *)0xdff000;
+             GfxBase->LOFlist = csd->copper2_backup;
+             GfxBase->SHFlist = GfxBase->LOFlist;
++            custom->cop2lc = (ULONG)csd->copper2_backup;
++            if (!(custom->vposr & 0x8000))
++                custom->vposw = custom->vposr | 0x8000;
+         }
+     }
+ }
+@@ -1831,10 +1841,12 @@ static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
+         csd->updatescroll = NULL;
+     }
+ 
+-    /* is any displayed screen interlaced? */
++    /* A blank display installs its backup list when the last screen is
++     * removed. Leave COP2LC and the field bit alone thereafter so a
++     * program which takes over the chipset can own both Copper lists. */
+     if (GfxBase->LOFlist != GfxBase->SHFlist) {
+         custom->cop2lc = (ULONG)(lof ? GfxBase->LOFlist : GfxBase->SHFlist);
+-    } else {
++    } else if (GfxBase->LOFlist != csd->copper2_backup) {
+         custom->cop2lc = (ULONG)GfxBase->LOFlist;
+         /* We may be in SHF mode after switching interlace off. Fix it here. */
+         if (!lof)

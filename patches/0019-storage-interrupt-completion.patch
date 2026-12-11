@@ -1,0 +1,254 @@
+diff --git a/arch/m68k-amiga/devs/native_storage_queue.h b/arch/m68k-amiga/devs/native_storage_queue.h
+index 6f56b0b0..92eb48c8 100644
+--- a/arch/m68k-amiga/devs/native_storage_queue.h
++++ b/arch/m68k-amiga/devs/native_storage_queue.h
+@@ -9,6 +9,8 @@
+ #include <exec/io.h>
+ #include <exec/errors.h>
+ #include <exec/memory.h>
++#include <exec/interrupts.h>
++#include <hardware/intbits.h>
+ #include <utility/tagitem.h>
+ #include <clib/alib_protos.h>
+ 
+@@ -16,9 +18,60 @@ struct NativeStorageQueue {
+     struct MsgPort port;
+     struct IOStdReq *active;
+     volatile BOOL cancelled;
++    struct Interrupt irq,watchdog;
++    volatile BOOL armed,irq_done,expired;
++    volatile ULONG ticks,irq_status,irq_cookie;
++    ULONG generation,expected_cookie;
++    ULONG irq_count,ignored;
+ };
+ 
+-static BOOL storage_start(struct NativeStorageQueue **slot,APTR entry,APTR base,CONST_STRPTR name)
++#define STORAGE_WAKE SIGBREAKF_CTRL_E
++#define STORAGE_DEADLINE 100 /* VBlank ticks: 2 seconds PAL, 1.67 NTSC. */
++
++static AROS_INTH1(storage_watchdog,struct NativeStorageQueue *,q)
++{
++    AROS_INTFUNC_INIT
++    if(q->armed && q->ticks && !--q->ticks) {
++        q->expired=TRUE;
++        Signal(q->port.mp_SigTask,STORAGE_WAKE);
++    }
++    return FALSE;
++    AROS_INTFUNC_EXIT
++}
++
++/* Called by the worker with interrupts disabled before starting hardware. */
++static void storage_arm(struct NativeStorageQueue *q)
++{
++    SetSignal(0,STORAGE_WAKE);
++    q->generation++;
++    q->expected_cookie=0x4e000000UL | (q->generation&0xffffffUL);
++    q->irq_done=FALSE;q->expired=FALSE;
++    q->irq_status=0;q->irq_cookie=0;
++    q->ticks=STORAGE_DEADLINE;q->armed=TRUE;
++}
++
++/* No hardware polling after startup. Signals cannot be lost between the
++ * protected condition check and Wait: Exec retains a pending signal. */
++static LONG storage_wait(struct NativeStorageQueue *q)
++{
++    for(;;) {
++        LONG result=0;
++        Disable();
++        if(q->cancelled) result=IOERR_ABORTED;
++        else if(q->irq_done) result=1;
++        else if(q->expired) result=-1;
++        if(result) {
++            BOOL race=q->cancelled && q->expired;
++            q->armed=FALSE;q->ticks=0;Enable();
++            if(race) bug("[STORAGEIRQ] deadline-cancel gen %lu\n",q->generation);
++            return result;
++        }
++        Enable();
++        Wait(STORAGE_WAKE);
++    }
++}
++
++static BOOL storage_start(struct NativeStorageQueue **slot,APTR entry,APTR base,CONST_STRPTR name,APTR irq_code)
+ {
+     struct NativeStorageQueue *q=AllocMem(sizeof(*q),MEMF_PUBLIC|MEMF_CLEAR);
+     struct Task *task;
+@@ -35,6 +88,12 @@ static BOOL storage_start(struct NativeStorageQueue **slot,APTR entry,APTR base,
+     task=NewCreateTaskA(tags);
+     if(!task) { *slot=NULL;FreeMem(q,sizeof(*q));return FALSE; }
+     q->port.mp_SigTask=task;
++    q->irq.is_Node.ln_Type=q->watchdog.is_Node.ln_Type=NT_INTERRUPT;
++    q->irq.is_Node.ln_Name=q->watchdog.is_Node.ln_Name=(STRPTR)name;
++    q->irq.is_Code=irq_code;q->irq.is_Data=base;
++    q->watchdog.is_Code=(APTR)storage_watchdog;q->watchdog.is_Data=q;
++    AddIntServer(INTB_PORTS,&q->irq);
++    AddIntServer(INTB_VERTB,&q->watchdog);
+     return TRUE;
+ }
+ 
+@@ -78,6 +137,7 @@ static LONG storage_abort(struct NativeStorageQueue *q,struct IORequest *request
+     if((APTR)q->active==request) {
+         /* The worker stops DMA, then replies. Never touch registers here. */
+         q->cancelled=TRUE;
++        Signal(q->port.mp_SigTask,STORAGE_WAKE);
+     } else {
+         for(node=q->port.mp_MsgList.lh_Head;node->ln_Succ;node=node->ln_Succ) {
+             if(node==&request->io_Message.mn_Node) {
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index d36e8da3..e4785154 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -1,6 +1,6 @@
+ /*
+  * Original A3000 WD33C93/SuperDMAC boot driver. AROS Public License 1.1.
+- * Bounded polled command completion; a chip-RAM bounce buffer limits DMA to
++ * Interrupt-driven worker completion with a VBlank watchdog; a chip-RAM bounce buffer limits DMA to
+  * one 512-byte block at a time. Native register I/O only, no emulator traps.
+  */
+ #include <aros/debug.h>
+@@ -27,6 +27,22 @@ static void storage_worker(LIBBASETYPEPTR b);
+ #define DMAL(off) (*(volatile ULONG *)(0x00dd0000 + (off)))
+ static void wr(UBYTE reg, UBYTE value) { ASR = reg; DATA = value; }
+ static UBYTE rd(UBYTE reg) { ASR = reg; return DATA; }
++static AROS_INTH1(storage_irq,struct NativeSCSIBase *,b)
++{
++    AROS_INTFUNC_INIT
++    struct NativeStorageQueue *q=b->queue;
++    if(q && (DMAW(0x0a)&4) && (ASR&0x80)) {
++        ULONG status=rd(0x17);
++        DMAW(0x0a)&=~4;
++        if(q->armed) {
++            q->irq_status=status;q->irq_done=TRUE;q->irq_count++;
++            Signal(q->port.mp_SigTask,STORAGE_WAKE);
++        } else q->ignored++;
++    }
++    return FALSE; /* Preserve the shared PORTS chain. */
++    AROS_INTFUNC_EXIT
++}
++
+ static int wait_status(struct NativeSCSIBase *b)
+ {
+     ULONG budget = 20000000;
+@@ -54,7 +70,10 @@ static BOOL reset_controller(void)
+ static LONG raw_command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, const UBYTE *cdb, ULONG len, BOOL writing)
+ {
+     int status, i;
++    struct NativeStorageQueue *q=b->queue;
+     ULONG address = (ULONG)b->dma;
++    Disable();
++    DMAW(0x0a)&=~4;
+     DMAW(0x3e) = 0;
+     for (i = 0; i < 8 && (ASR & 0x80); i++) (void)rd(0x17);
+     wr(1, 0x88); /* burst DMA; suppress trailing disconnect interrupt */
+@@ -73,8 +92,16 @@ static LONG raw_command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, cons
+         DMAL(0x0c) = address;
+         DMAW(0x12) = 0;
+     }
++    if(q) { storage_arm(q);DMAW(0x0a)=(writing?0:2)|4; }
+     wr(0x18, 0x08); /* select with ATN and transfer */
+-    status = wait_status(b);
++    Enable();
++    if(q) {
++        LONG event=storage_wait(q);
++        Disable();DMAW(0x0a)&=~4;Enable();
++        status=event==1?(int)q->irq_status:(int)event;
++        bug("[A3000IRQ] gen %lu event %ld status %02lx count %lu ignored %lu\n",q->generation,event,(ULONG)status,q->irq_count,q->ignored);
++        if(event==-1) bug("[A3000SCSI] controller completion timeout\n");
++    } else status=wait_status(NULL);
+     DMAW(0x3e) = 0;
+     CacheClearU();
+     if (status == -2) return IOERR_ABORTED;
+@@ -178,7 +205,7 @@ static int init(LIBBASETYPEPTR b)
+         if (node) AddBootNode(0, ADNF_STARTPROC, node, NULL);
+     }
+     CloseLibrary((APTR)ExpansionBase);
+-    storage_start(&b->queue,storage_worker,b,"scsi_a3000.device worker");
++    storage_start(&b->queue,storage_worker,b,"scsi_a3000.device worker",(APTR)storage_irq);
+     return TRUE;
+ absent:
+     FreeMem(b->dma, 512); b->dma = NULL;
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+index 9f270097..1a8139c0 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+@@ -50,6 +50,27 @@ static BOOL controller_present(void)
+     return TRUE;
+ }
+ 
++static AROS_INTH1(storage_irq,struct NativeNCRBase *,b)
++{
++    AROS_INTFUNC_INIT
++    struct NativeStorageQueue *q=b->queue;
++    UBYTE istat=nr(0x21),dstat=0,sstat=0;
++    if(q && (istat&3) && (nr(0x03)||nr(0x39))) {
++        ULONG cookie=0;
++        if(istat&1) dstat=nr(0x0c);
++        if(istat&2) sstat=nr(0x0d);
++        if(dstat&4) cookie=nr32(0x30);
++        if(q->armed && (!(dstat&4) || cookie==q->expected_cookie)) {
++            nw(0x03,0);nw(0x39,0);
++            q->irq_status=((ULONG)dstat<<8)|sstat;q->irq_cookie=cookie;
++            q->irq_done=TRUE;q->irq_count++;
++            Signal(q->port.mp_SigTask,STORAGE_WAKE);
++        } else q->ignored++;
++    }
++    return FALSE;
++    AROS_INTFUNC_EXIT
++}
++
+ static void reset_controller(void)
+ {
+     ULONG delay;
+@@ -73,6 +94,8 @@ static void reset_controller(void)
+ static LONG raw_command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb_len,ULONG len,BOOL writing)
+ {
+     struct NCRDMA *d=b->dma;
++    struct NativeStorageQueue *q=b->queue;
++    ULONG cookie=q?(0x4e000000UL|((q->generation+1)&0xffffffUL)):DONE;
+     ULONG *s=d->script, n=0, status_index, budget;
+     UBYTE istat,dstat=0,sstat=0;
+     memcpy(d->cdb,cdb,cdb_len);
+@@ -92,14 +115,33 @@ static LONG raw_command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb
+     EMIT(0x07000001UL,&d->message);          /* MOVE MSG IN */
+     EMIT(0x60000040UL,0);                   /* CLEAR ACK */
+     EMIT(0x48000000UL,0);                   /* WAIT DISCONNECT */
+-    EMIT(0x98080000UL,DONE);                /* INT completion */
++    EMIT(0x98080000UL,cookie);                /* INT completion */
+     s[1]=(ULONG)&s[n-2];                    /* selection alternative */
+     if(len) s[7]=(ULONG)&s[status_index];
+ #undef EMIT
++    Disable();
++    nw(0x03,0);nw(0x39,0);
+     (void)nr(0x0c); (void)nr(0x0d);
+     CacheClearU();
++    if(q) { storage_arm(q);nw(0x03,0xaf);nw(0x39,0x75); }
+     /* DSP starts on its most significant byte write. Write LSB first. */
+     nw32(0x2c,(ULONG)s);
++    Enable();
++    if(q) {
++        LONG event=storage_wait(q);
++        Disable();nw(0x03,0);nw(0x39,0);Enable();
++        dstat=q->irq_status>>8;sstat=q->irq_status;
++        bug("[A4000TIRQ] gen %lu event %ld D %02lx S %02lx cookie %08lx count %lu ignored %lu\n",q->generation,event,(ULONG)dstat,(ULONG)sstat,q->irq_cookie,q->irq_count,q->ignored);
++        if(event==IOERR_ABORTED) { reset_controller();return IOERR_ABORTED; }
++        if(event==-1) { bug("[A4000TSCSI] controller completion timeout target %lu\n",(ULONG)target);reset_controller();return HFERR_SelTimeout; }
++        CacheClearU();
++        if(sstat&0x20) return HFERR_SelTimeout;
++        if((dstat&4) && q->irq_cookie==cookie && !sstat) {
++            if(d->status) return HFERR_BadStatus;
++            return d->message==0?0:HFERR_Phase;
++        }
++        reset_controller();return HFERR_Phase;
++    }
+     for(budget=0;budget<20000000;budget++) {
+         if(storage_cancelled(b->queue)) { reset_controller();return IOERR_ABORTED; }
+         istat=nr(0x21);
+@@ -192,7 +234,7 @@ static int init(LIBBASETYPEPTR b)
+         if(node) AddBootNode(0,ADNF_STARTPROC,node,NULL);
+     }
+     CloseLibrary((APTR)ExpansionBase);
+-    storage_start(&b->queue,storage_worker,b,"scsi_a4000t.device worker");
++    storage_start(&b->queue,storage_worker,b,"scsi_a4000t.device worker",(APTR)storage_irq);
+     return TRUE;
+ }
+ ADD2INITLIB(init,0);

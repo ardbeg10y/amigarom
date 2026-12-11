@@ -1,0 +1,1 @@
+Current tested milestone: 6 configurations, 145 guest checks, stereo PCM and pause-silence checks. See analysis/AUDIO-MEDIA-SCSI.md and build-manifest.json. Successful nonzero-LUN I/O, physical hardware and unrestricted aggregate licensing are not established.

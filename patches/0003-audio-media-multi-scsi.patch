@@ -1,0 +1,472 @@
+diff --git a/arch/m68k-amiga/devs/cd/cdtv.c b/arch/m68k-amiga/devs/cd/cdtv.c
+index a2fe1491..96cf4c82 100644
+--- a/arch/m68k-amiga/devs/cd/cdtv.c
++++ b/arch/m68k-amiga/devs/cd/cdtv.c
+@@ -1,5 +1,5 @@
+-/* Original CDTV DMAC/TriPort data-disc backend. AROS Public License 1.1.
+- * Native register I/O; bounded command and DMA waits. Audio is not implemented.
++/* Original CDTV DMAC/TriPort backend. AROS Public License 1.1.
++ * Native register I/O; bounded command and DMA waits.
+  */
+ #include <aros/debug.h>
+ #include <aros/symbolsets.h>
+@@ -23,20 +23,32 @@ struct CDTVUnit {
+     volatile BOOL done;
+     BOOL ready;
+     ULONG blocks;
++    struct Task *task;
++    struct IOStdReq *play;
++    ULONG changes;
++    BOOL known, present, playing, paused, toc_valid, play_started;
++    union CDTOC toc[100];
+ };
+ #define REG(u, off) ((u)->regs[(off)])
+ 
+ static AROS_INTH1(cdtv_interrupt, struct CDTVUnit *, u)
+ {
+     AROS_INTFUNC_INIT
+-    if (!(REG(u, 0x41) & 0x20)) return FALSE;
+-    REG(u, 0xe4) = 0;
+-    u->done = TRUE;
+-    return TRUE;
++    BOOL claimed = FALSE;
++    if (REG(u, 0x41) & 0x20) {
++        REG(u, 0xe4) = 0; u->done = TRUE; claimed = TRUE;
++    }
++    if (REG(u, 0xb4) & 0x20) {
++        (void)REG(u, 0xbe);
++        REG(u, 0xb4) = 0xfb; /* clear STCH, preserve the command's STEN latch */
++        if (u->task) Signal(u->task, SIGF_SINGLE);
++        claimed = TRUE;
++    }
++    return claimed;
+     AROS_INTFUNC_EXIT
+ }
+ 
+-static BOOL cmd(struct CDTVUnit *u, const UBYTE *bytes, ULONG size, UBYTE *response)
++static BOOL exchange(struct CDTVUnit *u, const UBYTE *bytes, ULONG size, UBYTE *response, ULONG length)
+ {
+     ULONG n;
+     /* Latch STEN in TriPort mode 1, with its interrupt mask disabled.
+@@ -47,9 +59,72 @@ static BOOL cmd(struct CDTVUnit *u, const UBYTE *bytes, ULONG size, UBYTE *respo
+     for (n = 0; n < size; n++) REG(u, 0xa1) = bytes[n];
+     for (n = 0; n < 2000 && !(REG(u, 0xb4) & 8); n++) cdDelayMS(u->base, 1);
+     if (n == 2000) { bug("[CDTV] command %02lx timed out\n", (ULONG)bytes[0]); return FALSE; }
+-    if (response) *response = REG(u, 0xa1);
++    for (n = 0; n < length; n++) {
++        ULONG budget = 2000;
++        while (!(REG(u, 0xb4) & 8) && budget--) cdDelayMS(u->base, 1);
++        if (!(REG(u, 0xb4) & 8)) return FALSE;
++        REG(u, 0xb4) = 0xf7;
++        response[n] = REG(u, 0xa1);
++    }
++    return TRUE;
++}
++static BOOL cmd(struct CDTVUnit *u, const UBYTE *bytes, ULONG size, UBYTE *response)
++{ return exchange(u, bytes, size, response, response ? 1 : 0); }
++
++static BOOL refresh(struct CDTVUnit *u)
++{
++    const UBYTE status = 0x81;
++    UBYTE response = 0;
++    BOOL present;
++    if (!cmd(u, &status, 1, &response)) return FALSE;
++    present = (response & 0x40) != 0;
++    if (u->known && present != u->present) u->changes++;
++    if (!u->known || present != u->present) {
++        u->toc_valid = FALSE; u->blocks = 0;
++        memset(u->toc, 0, sizeof(u->toc));
++    }
++    u->known = TRUE; u->present = present;
++    u->playing = present && (response & 4);
++    if (!u->playing) u->paused = FALSE;
++    return TRUE;
++}
++static BOOL read_toc(struct CDTVUnit *u)
++{
++    UBYTE request[7] = {0x89}, result[8];
++    ULONG track;
++    if (!refresh(u) || !u->present) return FALSE;
++    if (u->toc_valid) return TRUE;
++    if (!exchange(u, request, 7, result, 5)) return FALSE;
++    if (!result[0] || result[1] > 99 || result[0] > result[1]) return FALSE;
++    u->toc[0].Summary.FirstTrack = result[0];
++    u->toc[0].Summary.LastTrack = result[1];
++    u->toc[0].Summary.LeadOut.LSN =
++        ((ULONG)result[2] * 60 + result[3]) * 75 + result[4] - 150;
++    request[0] = 0x8a;
++    for (track = result[0]; track <= u->toc[0].Summary.LastTrack; track++) {
++        request[2] = track;
++        if (!exchange(u, request, 7, result, 8)) return FALSE;
++        u->toc[track].Entry.Track = track;
++        u->toc[track].Entry.CtlAdr = ((result[1] & 15) << 4) | (result[1] >> 4);
++        u->toc[track].Entry.Position.LSN =
++            (ULONG)result[5] << 16 | (ULONG)result[6] << 8 | result[7];
++    }
++    if (u->toc[1].Entry.CtlAdr & 0x40)
++        u->blocks = u->toc[0].Summary.LastTrack > 1 ? u->toc[2].Entry.Position.LSN : u->toc[0].Summary.LeadOut.LSN;
++    u->toc_valid = TRUE;
+     return TRUE;
+ }
++static VOID clear_error(struct CDTVUnit *u)
++{
++    const UBYTE request[7] = {0x82}; UBYTE response[6];
++    exchange(u, request, 7, response, 6);
++}
++static VOID stop_audio(struct CDTVUnit *u)
++{
++    const UBYTE request[7] = {0x09};
++    cmd(u, request, 7, NULL); clear_error(u);
++    u->playing = u->paused = FALSE;
++}
+ 
+ static BOOL sector(struct CDTVUnit *u, ULONG lba);
+ static VOID init_unit(APTR data)
+@@ -57,14 +132,23 @@ static VOID init_unit(APTR data)
+     struct CDTVUnit *u = data;
+     const UBYTE mode[7] = {0x84, 0, 8, 0, 0, 0, 0};
+     const UBYTE motor[7] = {4, 0, 0, 0, 0, 0, 0};
++    ULONG bit;
++    u->task = FindTask(NULL);
+     REG(u, 0x43) = 0;
+     REG(u, 0xe2) = 0;
+     REG(u, 0xe4) = 0;
+     REG(u, 0xbc) = 1; /* latch status transitions, no TriPort IRQ */
+     REG(u, 0xb8) = 0xff;
+-    REG(u, 0xba) = 0;
++    REG(u, 0xba) = 4; /* STCH only: command STEN remains polled */
+     REG(u, 0xb2) = 3;
++    /* The serial volume latch powers up muted. Shift 10-bit maximum, LSB first. */
++    for (bit = 0; bit < 12; bit++) {
++        UBYTE value = 3 | (((1023 >> bit) & 1) ? 0x20 : 0);
++        REG(u, 0xb2) = value; REG(u, 0xb2) = value | 0x40; REG(u, 0xb2) = value;
++    }
++    REG(u, 0xb2) = 0x83; REG(u, 0xb2) = 3;
+     u->ready = cmd(u, mode, 7, NULL) && cmd(u, motor, 7, NULL);
++    refresh(u);
+     if (u->ready && sector(u, 16) && !memcmp(u->dma + 1, "CD001", 5))
+         u->blocks = (ULONG)u->dma[84] << 24 | (ULONG)u->dma[85] << 16 |
+             (ULONG)u->dma[86] << 8 | u->dma[87];
+@@ -77,6 +161,7 @@ static BOOL sector(struct CDTVUnit *u, ULONG lba)
+     const UBYTE status = 0x81;
+     UBYTE response = 0;
+     ULONG n, address = (ULONG)u->dma;
++    clear_error(u);
+     if (!cmd(u, read, 7, NULL)) return FALSE;
+     CacheClearU();
+     REG(u, 0xe2) = 0;
+@@ -104,7 +189,7 @@ static LONG do_io(struct IOStdReq *io, APTR data)
+     case CMD_READ: {
+         ULONG offset = io->io_Offset, remaining = io->io_Length;
+         UBYTE *destination = io->io_Data;
+-        if (!u->ready) return CDERR_NoDisk;
++        if (!u->ready || !read_toc(u)) return CDERR_NoDisk;
+         if (!destination && remaining) return IOERR_BADADDRESS;
+         if (u->blocks && (offset / 2048 >= u->blocks ||
+             remaining > u->blocks * 2048 - offset)) return IOERR_BADLENGTH;
+@@ -120,17 +205,17 @@ static LONG do_io(struct IOStdReq *io, APTR data)
+         return 0;
+     }
+     case CD_CHANGESTATE: {
+-        const UBYTE status = 0x81;
+-        UBYTE response = 0;
+-        if (!cmd(u, &status, 1, &response)) return CDERR_NotSpecified;
+-        io->io_Actual = (response & 0x40) ? 0 : 1;
++        if (!refresh(u)) return CDERR_NotSpecified;
++        io->io_Actual = u->present ? 0 : 1;
+         return 0;
+     }
+-    case CD_CHANGENUM: return 0;
++    case CD_CHANGENUM:
++        if (!refresh(u)) return CDERR_NotSpecified;
++        io->io_Actual = u->changes; return 0;
+     case CD_GETGEOMETRY: {
+         struct DriveGeometry *g = io->io_Data;
+         if (!g || io->io_Length < sizeof(*g)) return IOERR_BADLENGTH;
+-        if (!u->blocks) return CDERR_NoDisk;
++        if (!read_toc(u) || !u->blocks) return CDERR_NoDisk;
+         memset(g, 0, sizeof(*g));
+         g->dg_SectorSize = 2048; g->dg_TotalSectors = u->blocks;
+         g->dg_Cylinders = u->blocks; g->dg_CylSectors = 1;
+@@ -142,13 +227,68 @@ static LONG do_io(struct IOStdReq *io, APTR data)
+     case CD_PROTSTATUS: io->io_Actual = 1; return 0;
+     case CD_INFO: {
+         struct CDInfo info = {0};
+-        if (io->io_Length < sizeof(info)) return IOERR_BADLENGTH;
++        if (!io->io_Data || io->io_Length < sizeof(info)) return IOERR_BADLENGTH;
++        if (!refresh(u)) return CDERR_NotSpecified;
+         info.SectorSize = 2048; info.MaxSpeed = 75;
+         info.ReadSpeed = info.PlaySpeed = info.ReadXLSpeed = 75;
+-        info.Status = CDSTSF_CLOSED | CDSTSF_DISK | CDSTSF_CDROM;
++        info.Status = CDSTSF_CLOSED;
++        if (u->present) info.Status |= CDSTSF_DISK | CDSTSF_SPIN;
++        if (u->toc_valid) info.Status |= CDSTSF_TOC;
++        if (u->blocks) info.Status |= CDSTSF_CDROM;
++        if (u->playing) info.Status |= CDSTSF_PLAYING;
++        if (u->paused) info.Status |= CDSTSF_PAUSED;
+         CopyMem(&info, io->io_Data, sizeof(info)); io->io_Actual = sizeof(info);
+         return 0;
+     }
++    case CD_TOCLSN: case CD_TOCMSF: {
++        ULONG i, track = io->io_Offset;
++        union CDTOC *out = io->io_Data;
++        if (!read_toc(u)) return CDERR_NoDisk;
++        if (!out) return IOERR_BADADDRESS;
++        for (i = 0; i < io->io_Length && track <= u->toc[0].Summary.LastTrack; i++, track++) {
++            ULONG position;
++            out[i] = u->toc[track];
++            if (io->io_Command == CD_TOCMSF) {
++                union LSNMSF *p = track ? &out[i].Entry.Position : &out[i].Summary.LeadOut;
++                position = p->LSN + 150;
++                p->MSF.Reserved = 0; p->MSF.Minute = position / 4500;
++                p->MSF.Second = position / 75 % 60; p->MSF.Frame = position % 75;
++            }
++            io->io_Actual++;
++        }
++        return 0;
++    }
++    case CD_PLAYTRACK: case CD_PLAYLSN: case CD_PLAYMSF: {
++        ULONG start = io->io_Offset, length = io->io_Length, end;
++        UBYTE request[7];
++        if (u->play) return CDERR_UNITBUSY;
++        if (!read_toc(u)) return CDERR_NoDisk;
++        if (!length) return CDERR_BADLENGTH;
++        if (io->io_Command == CD_PLAYTRACK) {
++            ULONG track = (UWORD)start, count = (UWORD)length;
++            if (!track || !count || track > u->toc[0].Summary.LastTrack) return CDERR_BADLENGTH;
++            end = track + count > u->toc[0].Summary.LastTrack ? u->toc[0].Summary.LeadOut.LSN : u->toc[track + count].Entry.Position.LSN;
++            start = u->toc[track].Entry.Position.LSN; length = end - start;
++        } else if (io->io_Command == CD_PLAYMSF) {
++            start = ((start >> 16 & 255) * 60 + (start >> 8 & 255)) * 75 + (start & 255) - 150;
++            length = ((length >> 16 & 255) * 60 + (length >> 8 & 255)) * 75 + (length & 255);
++        }
++        if (!length || start + length < start || start + length > u->toc[0].Summary.LeadOut.LSN) return CDERR_BADLENGTH;
++        request[0] = 9; request[1] = start >> 16; request[2] = start >> 8; request[3] = start;
++        request[4] = length >> 16; request[5] = length >> 8; request[6] = length;
++        clear_error(u);
++        if (!cmd(u, request, 7, NULL)) return CDERR_NotSpecified;
++        u->play = io; u->playing = TRUE; u->paused = FALSE; u->play_started = FALSE;
++        return CDIO_PENDING;
++    }
++    case CD_PAUSE: {
++        UBYTE request[7] = {0x8b, (UWORD)io->io_Length ? 0 : 1};
++        io->io_Actual = u->paused;
++        if (!cmd(u, request, 7, NULL)) return CDERR_NotSpecified;
++        u->paused = (UWORD)io->io_Length != 0;
++        return 0;
++    }
++    case CD_STOP: stop_audio(u); if (u->task) Signal(u->task, SIGF_SINGLE); return 0;
+     case CMD_CLEAR: case CMD_UPDATE: case CD_MOTOR: return 0;
+     case CMD_WRITE: return TDERR_WriteProt;
+     default: return IOERR_NOCMD;
+@@ -156,16 +296,34 @@ static LONG do_io(struct IOStdReq *io, APTR data)
+ }
+ 
+ static BOOL can_quick(const struct IOStdReq *io, APTR data) { return FALSE; }
++static struct IOStdReq *service(APTR data)
++{
++    struct CDTVUnit *u = data;
++    struct IOStdReq *io = u->play;
++    if (!io) return NULL;
++    if (io->io_Flags & IOF_ABORT) {
++        stop_audio(u); io->io_Error = CDERR_ABORTED;
++    } else {
++        if (!refresh(u)) return NULL;
++        if (u->playing) { u->play_started = TRUE; return NULL; }
++        /* Acknowledgement precedes the drive's PLAYING transition. */
++        if (u->present && !u->play_started) return NULL;
++        io->io_Error = u->present ? 0 : CDERR_NoDisk;
++    }
++    u->play = NULL;
++    return io;
++}
+ static VOID expunge(APTR data)
+ {
+     struct CDTVUnit *u = data;
+-    REG(u, 0x43) = 0; REG(u, 0xe2) = 0; REG(u, 0xe4) = 0;
++    REG(u, 0xba) = 0; REG(u, 0x43) = 0; REG(u, 0xe2) = 0; REG(u, 0xe4) = 0;
+     RemIntServer(INTB_PORTS, &u->interrupt);
+     FreeMem(u->dma, 2048); FreeVec(u);
+ }
+ static const struct cdUnitOps ops = {
+     .uo_Name = "CDTV native CD", .uo_DoIO = do_io, .uo_CanQuick = can_quick,
+     .uo_Expunge = expunge, .uo_Init = init_unit,
++    .uo_Service = service, .uo_SignalMask = SIGF_SINGLE,
+ };
+ static const struct DosEnvec envec = {
+     .de_TableSize = DE_BOOTBLOCKS, .de_SizeBlock = 512, .de_Surfaces = 1,
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index a482bb5b..abdb6b68 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -32,7 +32,7 @@ static int wait_status(void)
+     return -1;
+ }
+ 
+-static BOOL command(struct NativeSCSIBase *b, const UBYTE *cdb, ULONG len, BOOL writing)
++static LONG command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, const UBYTE *cdb, ULONG len, BOOL writing)
+ {
+     int status, i;
+     ULONG address = (ULONG)b->dma;
+@@ -41,11 +41,12 @@ static BOOL command(struct NativeSCSIBase *b, const UBYTE *cdb, ULONG len, BOOL
+     wr(1, 0x88); /* burst DMA; suppress trailing disconnect interrupt */
+     wr(2, 0x20);
+     for (i = 0; i < 12; i++) wr(3 + i, cdb[i]);
+-    wr(0x0f, 0);
++    wr(4, (cdb[1] & 0x1f) | (u->lun << 5));
++    wr(0x0f, u->lun);
+     wr(0x10, 0);
+     wr(0x11, 0); /* asynchronous SCSI */
+     wr(0x12, len >> 16); wr(0x13, len >> 8); wr(0x14, len);
+-    wr(0x15, 0); /* SCSI target 0, LUN 0 */
++    wr(0x15, u->target);
+     if (len) {
+         CacheClearU();
+         DMAW(0x0a) = writing ? 0 : 2;
+@@ -57,11 +58,10 @@ static BOOL command(struct NativeSCSIBase *b, const UBYTE *cdb, ULONG len, BOOL
+     status = wait_status();
+     DMAW(0x3e) = 0;
+     CacheClearU();
+-    if (status != 0x16 || rd(0x0f) != 0) {
+-        bug("[A3000SCSI] command=%02lx status=%02lx phase=%02lx\n", (ULONG)cdb[0], (ULONG)status, (ULONG)rd(0x10));
+-        return FALSE;
+-    }
+-    return TRUE;
++    if (status == 0x42) return HFERR_SelTimeout;
++    if (status != 0x16) return HFERR_Phase;
++    if (rd(0x0f) != 0) return HFERR_BadStatus;
++    return 0;
+ }
+ 
+ static BOOL is_a3000(void)
+@@ -79,6 +79,7 @@ static int init(LIBBASETYPEPTR b)
+     struct ExpansionBase *ExpansionBase;
+     IPTR pp[24] = {0};
+     struct DeviceNode *node;
++    ULONG target, lun;
+     InitSemaphore(&b->lock);
+     if (!is_a3000()) return TRUE;
+     b->dma = AllocMem(512, MEMF_CHIP | MEMF_CLEAR);
+@@ -87,20 +88,36 @@ static int init(LIBBASETYPEPTR b)
+     wr(0, 7); wr(0x18, 0);
+     if (wait_status() < 0) goto absent;
+     wr(0, 7);
+-    if (!command(b, cdb, 8, FALSE)) goto absent;
+-    b->blocks = ((ULONG)b->dma[0] << 24 | (ULONG)b->dma[1] << 16 | (ULONG)b->dma[2] << 8 | b->dma[3]) + 1;
+-    if (b->dma[4] || b->dma[5] || b->dma[6] != 2 || b->dma[7] || !b->blocks) goto absent;
+-    b->present = TRUE;
+-    bug("[A3000SCSI] WD33C93/SuperDMAC target 0: %lu sectors\n", b->blocks);
+     ExpansionBase = (APTR)OpenLibrary("expansion.library", 0);
+     if (!ExpansionBase) return TRUE;
+-    pp[0] = (IPTR)"SD0"; pp[1] = (IPTR)"scsi_a3000.device";
+-    pp[4] = 16; pp[5] = 128; pp[7] = 4; pp[8] = 1; pp[9] = 32;
+-    pp[10] = 2; pp[14] = b->blocks / 128 - 1; pp[15] = 30;
+-    pp[16] = MEMF_PUBLIC; pp[17] = 0x1fe00; pp[18] = 0x7ffffffe;
+-    pp[20] = 0x444f5300;
+-    node = MakeDosNode(pp);
+-    if (node) AddBootNode(0, ADNF_STARTPROC, node, NULL);
++    /* Narrow SCSI: reserve initiator ID 7. Decimal Amiga unit numbering:
++     * target + 10 * LUN. Probe additional LUNs only on responding targets. */
++    for (target = 0; target < 7; target++) for (lun = 0; lun < 8; lun++) {
++        struct NativeSCSIUnit *u = &b->units[lun * 8 + target];
++        LONG error;
++        u->target = target; u->lun = lun;
++        error = command(b, u, cdb, 8, FALSE);
++        if (error) {
++            UBYTE sense[12] = {3, 0, 0, 0, 18};
++            if (error == HFERR_BadStatus) command(b, u, sense, 18, FALSE);
++            if (!lun && error == HFERR_SelTimeout) break;
++            continue;
++        }
++        u->blocks = ((ULONG)b->dma[0] << 24 | (ULONG)b->dma[1] << 16 | (ULONG)b->dma[2] << 8 | b->dma[3]) + 1;
++        if (b->dma[4] || b->dma[5] || b->dma[6] != 2 || b->dma[7] || u->blocks < 128) continue;
++        u->present = TRUE;
++        u->name[0]='S'; u->name[1]='D'; u->name[2]='0'+target;
++        u->name[3]='L'; u->name[4]='0'+lun; u->name[5]=0;
++        bug("[A3000SCSI] target %lu LUN %lu unit %lu: %lu sectors\n", target, lun, target + 10 * lun, u->blocks);
++        memset(pp, 0, sizeof(pp));
++        pp[0] = (IPTR)u->name; pp[1] = (IPTR)"scsi_a3000.device"; pp[2] = target + 10 * lun;
++        pp[4] = 16; pp[5] = 128; pp[7] = 4; pp[8] = 1; pp[9] = 32;
++        pp[10] = 2; pp[14] = u->blocks / 128 - 1; pp[15] = 30;
++        pp[16] = MEMF_PUBLIC; pp[17] = 0x1fe00; pp[18] = 0x7ffffffe;
++        pp[20] = 0x444f5300;
++        node = MakeDosNode(pp);
++        if (node) AddBootNode(0, ADNF_STARTPROC, node, NULL);
++    }
+     CloseLibrary((APTR)ExpansionBase);
+     return TRUE;
+ absent:
+@@ -111,8 +128,9 @@ ADD2INITLIB(init, 0);
+ 
+ static int open_device(LIBBASETYPEPTR b, struct IOStdReq *io, ULONG unit, ULONG flags)
+ {
+-    if (!b->present || unit) return FALSE;
+-    io->io_Unit = &b->unit;
++    ULONG target = unit % 10, lun = unit / 10;
++    if (target >= 7 || lun >= 8 || !b->units[lun * 8 + target].present) return FALSE;
++    io->io_Unit = &b->units[lun * 8 + target].unit;
+     return TRUE;
+ }
+ static int close_device(LIBBASETYPEPTR b, struct IORequest *io) { return TRUE; }
+@@ -123,6 +141,7 @@ AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPT
+ {
+     AROS_LIBFUNC_INIT
+     struct IOStdReq *io = (APTR)request;
++    struct NativeSCSIUnit *u = (APTR)io->io_Unit;
+     io->io_Error = 0; io->io_Actual = 0;
+     ObtainSemaphore(&LIBBASE->lock);
+     switch (io->io_Command) {
+@@ -130,14 +149,15 @@ AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPT
+         ULONG sector = io->io_Offset / 512, count = io->io_Length / 512, i;
+         UBYTE *data = io->io_Data;
+         BOOL writing = io->io_Command == CMD_WRITE;
+-        if ((io->io_Length && !data) || (io->io_Length & 511) || (io->io_Offset & 511) || sector >= LIBBASE->blocks || count > LIBBASE->blocks - sector) { io->io_Error = IOERR_BADLENGTH; break; }
++        if ((io->io_Length && !data) || (io->io_Length & 511) || (io->io_Offset & 511) || sector >= u->blocks || count > u->blocks - sector) { io->io_Error = IOERR_BADLENGTH; break; }
+         for (i = 0; i < count; i++, sector++) {
+             UBYTE cdb[12] = {0};
+             cdb[0] = writing ? 0x2a : 0x28;
+             cdb[2] = sector >> 24; cdb[3] = sector >> 16; cdb[4] = sector >> 8; cdb[5] = sector;
+             cdb[8] = 1;
+             if (writing) CopyMem(data + i * 512, LIBBASE->dma, 512);
+-            if (!command(LIBBASE, cdb, 512, writing)) { io->io_Error = TDERR_NotSpecified; break; }
++            io->io_Error = command(LIBBASE, u, cdb, 512, writing);
++            if (io->io_Error) break;
+             if (!writing) CopyMem(LIBBASE->dma, data + i * 512, 512);
+             io->io_Actual += 512;
+         }
+@@ -147,8 +167,8 @@ AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPT
+         struct DriveGeometry *g = io->io_Data;
+         if (!g || io->io_Length < sizeof(*g)) { io->io_Error = IOERR_BADLENGTH; break; }
+         memset(g, 0, sizeof(*g));
+-        g->dg_SectorSize = 512; g->dg_TotalSectors = LIBBASE->blocks;
+-        g->dg_Cylinders = LIBBASE->blocks / 128; g->dg_CylSectors = 128;
++        g->dg_SectorSize = 512; g->dg_TotalSectors = u->blocks;
++        g->dg_Cylinders = u->blocks / 128; g->dg_CylSectors = 128;
+         g->dg_Heads = 4; g->dg_TrackSectors = 32; g->dg_BufMemType = MEMF_PUBLIC;
+         io->io_Actual = sizeof(*g); break;
+     }
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+index 3ea68923..4411dd29 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+@@ -3,12 +3,17 @@
+ #define AMIGAROM_NATIVE_SCSI_H
+ #include <exec/devices.h>
+ #include <exec/semaphores.h>
++struct NativeSCSIUnit {
++    struct Unit unit;
++    ULONG blocks;
++    UBYTE target, lun;
++    BOOL present;
++    char name[8];
++};
+ struct NativeSCSIBase {
+     struct Device device;
+-    struct Unit unit;
++    struct NativeSCSIUnit units[64];
+     struct SignalSemaphore lock;
+     UBYTE *dma;
+-    ULONG blocks;
+-    BOOL present;
+ };
+ #endif

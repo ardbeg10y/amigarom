@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-19",
+  "milestone": "r22 interrupted-save recovery",
+  "rom_banks_reused_from": "artifacts/prefs-r21",
+  "rom_banks": {
+    "aros-amiga-m68k-rom.bin": "1f64b1d00d6f1f590c9ca6ddefa4c5c88af768a25dff403058ba752c389c5e03",
+    "aros-amiga-m68k-ext.bin": "5ca956db377d997b58a33c69c78bd1344e119cdf732653ddc9275377cc594980"
+  },
+  "binary": "SCSIPrefs",
+  "binary_sha256": "8d4b4b8739e145e134527619402e81fa0bf5ea64979a36bb46febfdf86e3d750",
+  "source_files": {
+    "scsi_prefs.c": "c7dc46978bcc1398a34d6d2be77344f4848847b5e99734ca11418407c244b731",
+    "native_scsi_deadlines.h": "551a7a3fa4e78e086d34d22d104bd7b9076ee94f45c467f175910450ce336fe5"
+  },
+  "source_license": "Original utility MIT; ABI header APL 1.1; linked AROS runtime retains upstream licenses.",
+  "recipe": "tools/prepare_recovery_media.py; tools/package_recovery_prefs.py",
+  "fault_injection": "Only SCSIPrefsTest has SCSIPREFS_TEST; it is not distributed in this package."
+}

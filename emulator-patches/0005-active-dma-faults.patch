@@ -1,0 +1,181 @@
+diff --git a/src/a2091.cpp b/src/a2091.cpp
+index c9114e9..7313f7c 100644
+--- a/src/a2091.cpp
++++ b/src/a2091.cpp
+@@ -730,6 +730,7 @@ static bool do_dma_commodore(struct wd_state *wd, struct scsi_data *scsi)
+ 				run = false;
+ 			if (status)
+ 				run = false;
++            if(scsi->hfd && scsi->offset>=256 && amigarom_dma_kind(&scsi->hfd->hfd,scsi->cmd)) run=false;
+ 		}
+ #if WD33C93_DEBUG || XT_DEBUG > 0
+ 		write_log (_T("%s Done DMA from WD, %d/%d %08X\n"), WD33C93, scsi->offset, scsi->data_len, odmac_acr);
+@@ -752,6 +753,7 @@ static bool do_dma_commodore(struct wd_state *wd, struct scsi_data *scsi)
+ 				run = false;
+ 			if (status)
+ 				run = false;
++            if(scsi->hfd && scsi->offset>=256 && amigarom_dma_kind(&scsi->hfd->hfd,scsi->cmd)) run=false;
+ 		}
+ #if WD33C93_DEBUG || XT_DEBUG > 0
+ 		write_log (_T("%s Done DMA to WD, %d/%d %08x\n"), WD33C93, scsi->offset, scsi->data_len, odmac_acr);
+@@ -1130,6 +1132,9 @@ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, boo
+ 			if (canwddma (wds)) {
+ 				if (scsi->direction <= 0) {
+ 					do_dma(wds);
++                    int dma_fault=amigarom_dma_checkpoint(scsi->hfd?&scsi->hfd->hfd:NULL,scsi->cmd,scsi->offset);
++                    if(dma_fault) write_log("DMA_CONTROLLER kind=wd residual=%u\n",gettc(wd));
++                    if(dma_fault==2) return;
+ 					if (scsi->offset < scsi->data_len) {
+ 						// buffer not completely retrieved?
+ 						wd->wd_phase = CSR_UNEXP | PHS_DATA_IN;
+@@ -1145,7 +1150,11 @@ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, boo
+ 					}
+ 					setphase (wd, 0x46);
+ 				} else {
+-					if (do_dma(wds)) {
++					bool dma_done=do_dma(wds);
++                    int dma_fault=amigarom_dma_checkpoint(scsi->hfd?&scsi->hfd->hfd:NULL,scsi->cmd,scsi->offset);
++                    if(dma_fault) write_log("DMA_CONTROLLER kind=wd residual=%u\n",gettc(wd));
++                    if(dma_fault==2) return;
++                    if (dma_done) {
+ 						setphase (wd, 0x46);
+ 						if (scsi->offset < scsi->data_len) {
+ 							// not enough data?
+@@ -1319,6 +1328,7 @@ static void wd_cmd_sel (struct wd_chip_state *wd, struct wd_state *wds, bool atn
+ 
+ static void wd_cmd_reset (struct wd_chip_state *wd, bool irq)
+ {
++    amigarom_dma_release_handle(wd->scsi);
+ 	if(amigarom_storage_enabled()) write_log("STORAGE_CONTROLLER kind=wd event=reset\n");
+ 	int i;
+ 
+diff --git a/src/hardfile.cpp b/src/hardfile.cpp
+index be5ea26..6bbe413 100644
+--- a/src/hardfile.cpp
++++ b/src/hardfile.cpp
+@@ -140,6 +140,65 @@ static bool aros_storage_flush(hardfiledata *hfd)
+     return true;
+ }
+ 
++/* Independent active-DMA fixture. All mapped LBAs are below the partition
++ * start. Bytes really cross the controller DMA path before it is stopped. */
++static std::map<hardfiledata *,std::set<unsigned> > aros_dma_used;
++static std::map<hardfiledata *,unsigned> aros_dma_pending;
++static unsigned aros_dma_key(const uae_u8 *cdb)
++{ return cdb[0]*256+cdb[5]; }
++int amigarom_dma_kind(hardfiledata *hfd,const uint8_t *cdb)
++{
++    if(!hfd || !getenv("AMIGAROM_DMA_TEST")) return 0;
++    if(cdb[2] || cdb[3] || cdb[4]) return 0;
++    unsigned lba=cdb[5],cmd=cdb[0];
++    int kind=0;
++    if(cmd==0x28) {
++        if(lba==64 || lba==72) kind=1;
++        if(lba==65 || lba==68 || lba==78) kind=2;
++    } else if(cmd==0x2a) {
++        if(lba==66 || lba==76) kind=1;
++        if(lba==67 || lba==69 || lba==79) kind=2;
++    }
++    if(!kind) return 0;
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    return aros_dma_used[hfd].count(aros_dma_key(cdb))?0:kind;
++}
++int amigarom_dma_checkpoint(hardfiledata *hfd,const uint8_t *cdb,unsigned transferred)
++{
++    int kind=amigarom_dma_kind(hfd,cdb);
++    if(!kind || transferred<256) return 0;
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    unsigned key=aros_dma_key(cdb);
++    aros_dma_used[hfd].insert(key);
++    aros_dma_pending[hfd]=key;
++    write_log("DMA_TEST event=stop image=%s lun=%d cmd=%02x lba=%u bytes=%u kind=%d\n",
++        hfd->ci.rootdir,hfd->virtual_scsi_lun,cdb[0],cdb[5],transferred,kind);
++    return kind;
++}
++int amigarom_dma_limit_handle(void *handle)
++{
++    scsi_data *sd=(scsi_data *)handle;
++    return sd && sd->hfd && amigarom_dma_kind(&sd->hfd->hfd,sd->cmd)?256:0x7fffffff;
++}
++int amigarom_dma_checkpoint_handle(void *handle,unsigned transferred)
++{
++    scsi_data *sd=(scsi_data *)handle;
++    return sd && sd->hfd?amigarom_dma_checkpoint(&sd->hfd->hfd,sd->cmd,transferred):0;
++}
++void amigarom_dma_release_handle(void *handle)
++{
++    if(!getenv("AMIGAROM_DMA_TEST")) return;
++    scsi_data *sd=(scsi_data *)handle;
++    if(!sd || !sd->hfd) return;
++    hardfiledata *hfd=&sd->hfd->hfd;
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    auto pending=aros_dma_pending.find(hfd);
++    if(pending==aros_dma_pending.end()) return;
++    write_log("DMA_TEST event=release image=%s lun=%d cmd=%02x lba=%u\n",
++        hfd->ci.rootdir,hfd->virtual_scsi_lun,pending->second/256,pending->second%256);
++    aros_dma_pending.erase(pending);
++}
++
+ #ifdef WITH_CHD
+ #include "archivers/chd/chdtypes.h"
+ #include "archivers/chd/chd.h"
+diff --git a/src/include/amigarom_storage_test.h b/src/include/amigarom_storage_test.h
+index 82a5084..79065e3 100644
+--- a/src/include/amigarom_storage_test.h
++++ b/src/include/amigarom_storage_test.h
+@@ -9,4 +9,9 @@ enum { AROS_FAULT_NONE, AROS_FAULT_SELECT, AROS_FAULT_PHASE,
+ int amigarom_storage_fault(struct hardfiledata *, const uint8_t *, bool);
+ int amigarom_storage_fault_handle(void *, const uint8_t *, bool);
+ bool amigarom_storage_enabled(void);
++int amigarom_dma_kind(struct hardfiledata *, const uint8_t *);
++int amigarom_dma_checkpoint(struct hardfiledata *, const uint8_t *, unsigned);
++int amigarom_dma_limit_handle(void *);
++int amigarom_dma_checkpoint_handle(void *, unsigned);
++void amigarom_dma_release_handle(void *);
+ #endif
+diff --git a/src/qemuvga/lsi53c710.cpp b/src/qemuvga/lsi53c710.cpp
+index 9951c4d..5c99b5e 100644
+--- a/src/qemuvga/lsi53c710.cpp
++++ b/src/qemuvga/lsi53c710.cpp
+@@ -508,6 +508,8 @@ static void lsi_do_dma(LSIState710 *s, int out)
+     if (count > s->current->dma_len)
+         count = s->current->dma_len;
+ 
++    uint32_t dma_limit=amigarom_dma_limit_handle(dev->handle);
++    if(count>dma_limit) count=dma_limit;
+     addr = s->dnad;
+ #if 0
+ 	/* both 40 and Table Indirect 64-bit DMAs store upper bits in dnad64 */
+@@ -532,6 +534,14 @@ static void lsi_do_dma(LSIState710 *s, int out)
+ 		pci710_dma_write(pci_dev, addr, s->current->dma_buf, count);
+     }
+     s->current->dma_len -= count;
++    int dma_fault=amigarom_dma_checkpoint_handle(dev->handle,512-s->current->dma_len);
++    if(dma_fault) {
++        s->current->dma_buf += count;
++        write_log("DMA_CONTROLLER kind=ncr residual=%u current=1\n",s->dbc);
++        if(dma_fault==1) lsi_script_scsi_interrupt(s,LSI_SSTAT0_MA);
++        else lsi_stop_script(s);
++        return;
++    }
+     if (s->current->dma_len == 0) {
+         s->current->dma_buf = NULL;
+ 		scsi710_req_continue(s->current->req);
+@@ -627,6 +637,7 @@ void lsi710_request_cancelled(SCSIRequest *req)
+     LSIState710 *s = LSI53C895A(req->bus->qbus.parent);
+     lsi_request *p = (lsi_request*)req->hba_private;
+ 
++    amigarom_dma_release_handle(req->dev->handle);
+     req->hba_private = NULL;
+     lsi_request_free(s, p);
+ 	scsi710_req_unref(req);
+@@ -679,7 +690,8 @@ void lsi710_command_complete(SCSIRequest *req, uint32_t status, size_t resid)
+     }
+ 
+     if (req->hba_private == s->current) {
+-        req->hba_private = NULL;
++        amigarom_dma_release_handle(req->dev->handle);
++    req->hba_private = NULL;
+         lsi_request_free(s, s->current);
+ 		scsi710_req_unref(req);
+     }

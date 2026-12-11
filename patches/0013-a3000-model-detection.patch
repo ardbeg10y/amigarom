@@ -1,0 +1,26 @@
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index 9e2800e8..9ff830d5 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -12,6 +12,7 @@
+ #include <devices/scsidisk.h>
+ #include <dos/filehandler.h>
+ #include <libraries/expansion.h>
++#include <hardware/custom.h>
+ #include <proto/exec.h>
+ #include <proto/expansion.h>
+ #include <string.h>
+@@ -76,6 +77,13 @@ static BOOL is_a3000(void)
+ {
+     struct MemHeader *mh;
+     struct ExecBase *sys = *(struct ExecBase **)4;
++    volatile struct Custom *custom = (APTR)0x00dff000;
++    /* A4000T can expose Fast RAM in the same range as an A3000, but its
++     * DD0000 window contains an NCR controller, not WD33C93/SuperDMAC.
++     * Use the same read-only AGA identification as graphics.library before
++     * touching any controller register. This also keeps A3000 accelerators
++     * independent of the installed CPU model. */
++    if (custom->vposr & 0x0200) return FALSE;
+     for (mh = (APTR)sys->MemList.lh_Head; mh->mh_Node.ln_Succ; mh = (APTR)mh->mh_Node.ln_Succ)
+         if ((ULONG)mh->mh_Lower >= 0x07000000 && (ULONG)mh->mh_Upper <= 0x08000000) return TRUE;
+     return FALSE;

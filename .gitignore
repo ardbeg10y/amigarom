@@ -1,0 +1,32 @@
+private/
+__pycache__/
+*.pyc
+# Original firmware and analysis databases are local reference material.
+*.rom
+*.bin
+*.7z
+*.gpr
+*.rep/
+# Large generated emulator captures, disk images, audio, and build artifacts.
+analysis/emulator/
+analysis/rea/
+analysis/build/
+artifacts/*/sources/
+*.adf
+*.hdf
+*.iso
+*.wav
+*.png
+*.zip
+*.tar
+*.tar.gz
+*.tar.xz
+*.elf
+*.elf64
+kernel-qemu
+*.o
+*.a
+*.library
+SCSIPrefs
+ports/**/build/
+ports/**/dist/

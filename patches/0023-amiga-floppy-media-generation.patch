@@ -1,0 +1,275 @@
+diff --git a/arch/m68k-amiga/devs/trackdisk/trackdisk_device.c b/arch/m68k-amiga/devs/trackdisk/trackdisk_device.c
+index d78ef4e6..e54368ae 100644
+--- a/arch/m68k-amiga/devs/trackdisk/trackdisk_device.c
++++ b/arch/m68k-amiga/devs/trackdisk/trackdisk_device.c
+@@ -73,10 +73,20 @@ static AROS_INTH1(disk_block_interrupt, struct TrackDiskBase *, tdb)
+     AROS_INTFUNC_EXIT
+ }
+ 
+-static void TestInsert(struct TrackDiskBase *tdb, struct TDU *tdu, BOOL dostep)
++static void NotifyMediaChange(struct TDU *tdu)
+ {
+     struct IOExtTD *iotd;
+ 
++    tdu->pub.tdu_Counter++;
++    Forbid();
++    ForeachNode(&tdu->tdu_Listeners, iotd) {
++        Cause((struct Interrupt *)iotd->iotd_Req.io_Data);
++    }
++    Permit();
++}
++
++static void TestInsert(struct TrackDiskBase *tdb, struct TDU *tdu, BOOL dostep)
++{
+     if (dostep) {
+         if (tdu->pub.tdu_PubFlags & TDPF_NOCLICK) {
+             td_seek(tdu, -1, 0, tdb);
+@@ -92,13 +102,26 @@ static void TestInsert(struct TrackDiskBase *tdb, struct TDU *tdu, BOOL dostep)
+         tdu->tdu_hddisk = ishd(ReadUnitID(tdu->tdu_UnitNum));
+         td_detectformat(tdu, tdb);
+         tdu->tdu_DiskIn = TDU_DISK;
+-        tdu->pub.tdu_Counter++;
+-        tdu->tdu_ProtStatus = td_getprotstatus(tdu,tdb);
+-        Forbid();
+-        ForeachNode(&tdu->tdu_Listeners,iotd) {
+-            Cause((struct Interrupt *)((struct IOExtTD *)iotd->iotd_Req.io_Data));
+-        }
+-        Permit();
++        tdu->tdu_ProtStatus = td_getprotstatus(tdu, tdb);
++        NotifyMediaChange(tdu);
++    }
++}
++
++/* Called with the disk resource owned and the drive selected. */
++static void CheckMedia(struct TrackDiskBase *tdb, struct TDU *tdu, BOOL dostep)
++{
++    if (tdu->tdu_DiskIn == TDU_NODISK) {
++        TestInsert(tdb, tdu, dostep);
++    } else if (!td_getDiskChange(tdu, tdb)) {
++        D(bug("[Floppy] Removal detected\n"));
++        td_invalidate_media(tdu, tdb);
++        td_motoroff(tdu, tdb);
++        td_recalibrate(tdu, tdb);
++        tdu->tdu_DiskIn = TDU_NODISK;
++        tdu->tdu_sectors = 11;
++        tdu->tdu_hddisk = 0;
++        tdu->tdu_disktype = DT_UNDETECTED;
++        NotifyMediaChange(tdu);
+     }
+ }
+ 
+@@ -107,19 +130,42 @@ static BOOL TD_PerformIO(struct IOExtTD *iotd, struct TrackDiskBase *tdb)
+     struct TDU *tdu = (struct TDU *)iotd->iotd_Req.io_Unit;
+     struct DriveGeometry *geo;
+     UBYTE temp;
+-    BOOL reply;
++    BOOL reply = TRUE;
++    UWORD command = iotd->iotd_Req.io_Command;
+ 
+-    D(bug("TD%d PerformIO cmd=%d\n", tdu->tdu_UnitNum, iotd->iotd_Req.io_Command));
++    D(bug("TD%d PerformIO cmd=%d\n", tdu->tdu_UnitNum, command));
++
++    /* The change interrupt can query this snapshot from interrupt context. */
++    if (command == TD_CHANGENUM) {
++        iotd->iotd_Req.io_Actual = tdu->pub.tdu_Counter;
++        iotd->iotd_Req.io_Error = 0;
++        return TRUE;
++    }
+ 
+     getunit(tdb);
+-    reply = TRUE;
+-    switch(iotd->iotd_Req.io_Command)
+-    {
+-        case ETD_CLEAR:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
++    switch (command & ~TDF_EXTCOM) {
++        case CMD_CLEAR:
++        case CMD_READ:
++        case CMD_UPDATE:
++        case CMD_WRITE:
++        case TD_FORMAT:
++        case TD_MOTOR:
++        case TD_SEEK:
++        case TD_CHANGESTATE:
++            td_select(tdu, tdb);
++            CheckMedia(tdb, tdu, FALSE);
++            if ((command & TDF_EXTCOM) &&
++                iotd->iotd_Count < tdu->pub.tdu_Counter) {
++                iotd->iotd_Req.io_Actual = 0;
+                 iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
++                goto done;
+             }
++            break;
++    }
++
++    switch (command)
++    {
++        case ETD_CLEAR:
+         case CMD_CLEAR:
+             td_flush(tdu, tdb);
+             td_clear(tdb);
+@@ -127,26 +173,14 @@ static BOOL TD_PerformIO(struct IOExtTD *iotd, struct TrackDiskBase *tdb)
+             iotd->iotd_Req.io_Error = 0;
+             break;
+         case ETD_READ:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
+-                iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
+-            }
+         case CMD_READ:
+             iotd->iotd_Req.io_Error = td_read(iotd, tdu, tdb);
+             break;
+         case ETD_UPDATE:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
+-                iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
+-            }
+         case CMD_UPDATE:
+             iotd->iotd_Req.io_Error = td_flush(tdu, tdb);
+             break;
+         case ETD_WRITE:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
+-                iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
+-            }
+         case CMD_WRITE:
+             iotd->iotd_Req.io_Error = td_write(iotd, tdu, tdb);
+             break;
+@@ -156,39 +190,15 @@ static BOOL TD_PerformIO(struct IOExtTD *iotd, struct TrackDiskBase *tdb)
+             Permit();
+             reply = FALSE;
+             break;
+-        case TD_CHANGENUM:
+-            iotd->iotd_Req.io_Actual = tdu->pub.tdu_Counter;
+-            iotd->iotd_Req.io_Error=0;
+-            break;
+         case TD_CHANGESTATE:
+-            td_select(tdu, tdb);
+-            if (tdu->tdu_DiskIn == TDU_NODISK)
+-                TestInsert(tdb, tdu, FALSE);
+-            if (tdu->tdu_DiskIn == TDU_DISK) {
+-                /* test if disk is still in there */
+-                temp = td_getDiskChange(tdu, tdb);
+-                iotd->iotd_Req.io_Actual = temp ? 0 : 1;
+-                tdu->tdu_DiskIn = temp ? TDU_DISK : TDU_NODISK;
+-            } else {
+-                /* No disk in drive */
+-                iotd->iotd_Req.io_Actual = 1;
+-            }
+-            D(bug("TD%d_CHANGESTATE=%d\n", tdu->tdu_UnitNum, iotd->iotd_Req.io_Actual));
+-            iotd->iotd_Req.io_Error=0;
++            iotd->iotd_Req.io_Actual = tdu->tdu_DiskIn == TDU_NODISK;
++            iotd->iotd_Req.io_Error = 0;
+             break;
+         case ETD_FORMAT:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
+-                iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
+-            }
+         case TD_FORMAT:
+             iotd->iotd_Req.io_Error = td_format(iotd, tdu, tdb);
+             break;
+         case ETD_MOTOR:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
+-                iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
+-            }
+         case TD_MOTOR:
+             iotd->iotd_Req.io_Error=0;
+             switch (iotd->iotd_Req.io_Length)
+@@ -242,10 +252,6 @@ static BOOL TD_PerformIO(struct IOExtTD *iotd, struct TrackDiskBase *tdb)
+             iotd->iotd_Req.io_Error = 0;
+             break;
+         case ETD_SEEK:
+-            if (iotd->iotd_Count > tdu->pub.tdu_Counter) {
+-                iotd->iotd_Req.io_Error = TDERR_DiskChanged;
+-                break;
+-            }
+         case TD_SEEK:
+             {
+                 BYTE sectors = getsectors(tdu);
+@@ -259,7 +265,9 @@ static BOOL TD_PerformIO(struct IOExtTD *iotd, struct TrackDiskBase *tdb)
+             D(bug("TD: Unknown command received\n"));
+             iotd->iotd_Req.io_Error = IOERR_NOCMD;
+             break;
+-    } /* switch(iotd->iotd_Req.io_Command) */
++    }
++
++done:
+     td_deselect(tdu, tdb);
+     giveunit(tdb);
+     return reply;
+@@ -418,34 +426,9 @@ static void TD_DevTask(struct Task *parent, struct TrackDiskBase *tdb)
+                 if (tdu && !tdu->tdu_broken) {
+                     getunit(tdb);
+                     td_select(tdu, tdb);
+-                    switch (tdu->tdu_DiskIn)
+-                    {
+-                        case TDU_NODISK:
+-                        TestInsert(tdb, tdu, TRUE);
+-                        break;
+-                        case TDU_DISK:
+-                        if (td_getDiskChange(tdu, tdb) == 0) {
+-                            D(bug("[Floppy] Removal detected\n"));
+-                            /* Go to cylinder 0 */
+-                            td_motoroff(tdu, tdb);
+-                            td_recalibrate(tdu, tdb);
+-                            tdu->tdu_DiskIn = TDU_NODISK;
+-                            tdu->tdu_sectors = 11;
+-                            tdu->tdu_hddisk = 0;
+-                            tdu->tdu_disktype = DT_UNDETECTED;
+-                            tdu->pub.tdu_Counter++;
+-                            if (tdu->tdu_UnitNum == tdb->td_buffer_unit)
+-                                td_clear(tdb);
+-                            Forbid();
+-                            ForeachNode(&tdu->tdu_Listeners,iotd) {
+-                                Cause((struct Interrupt *)((struct IOExtTD *)iotd->iotd_Req.io_Data));
+-                            }
+-                            Permit();
+-                        } else {
+-                            td_flush(tdu, tdb);
+-                        }
+-                        break;
+-                    }
++                    CheckMedia(tdb, tdu, TRUE);
++                    if (tdu->tdu_DiskIn == TDU_DISK)
++                        td_flush(tdu, tdb);
+                     td_deselect(tdu, tdb);
+                     giveunit(tdb);
+                 }
+diff --git a/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.c b/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.c
+index 30f69932..be4ef523 100644
+--- a/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.c
++++ b/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.c
+@@ -1016,6 +1016,18 @@ void td_clear(struct TrackDiskBase *tdb)
+         tdb->td_dirty = 0;
+ }
+ 
++void td_invalidate_media(struct TDU *tdu, struct TrackDiskBase *tdb)
++{
++        int i;
++
++        if (tdb->td_buffer_unit == tdu->tdu_UnitNum)
++                td_clear(tdb);
++        for (i = 0; i < TD_TRACKCACHE_SLOTS; i++) {
++                if (tdb->td_tcUnit[i] == (BYTE)tdu->tdu_UnitNum)
++                        tdb->td_tcTrack[i] = -1;
++        }
++}
++
+ UBYTE td_flush(struct TDU *tdu, struct TrackDiskBase *tdb)
+ {
+         WORD totalretries;
+diff --git a/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.h b/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.h
+index e4227194..50352a43 100644
+--- a/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.h
++++ b/arch/m68k-amiga/devs/trackdisk/trackdisk_hw.h
+@@ -28,6 +28,7 @@ void td_select(struct TDU *tdu, struct TrackDiskBase *tdb);
+ void td_deselect(struct TDU *tdu, struct TrackDiskBase *tdb);
+ UBYTE td_flush(struct TDU *tdu, struct TrackDiskBase *tdb);
+ void td_clear(struct TrackDiskBase *tdb);
++void td_invalidate_media(struct TDU *tdu, struct TrackDiskBase *tdb);
+ void td_detectformat(struct TDU*, struct TrackDiskBase *);
+ 
+ #endif /* TRACKDISK_HW_H */

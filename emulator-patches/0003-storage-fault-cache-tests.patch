@@ -1,0 +1,289 @@
+diff --git a/src/a2091.cpp b/src/a2091.cpp
+index f98d2c7..328719f 100644
+--- a/src/a2091.cpp
++++ b/src/a2091.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include "sysconfig.h"
+ #include "sysdeps.h"
++#include "amigarom_storage_test.h"
+ 
+ #include "options.h"
+ #include "uae.h"
+@@ -1034,6 +1035,16 @@ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, boo
+ 		scsi->buffer[0] = 0;
+ 		scsi->status = 0;
+ 		memcpy (scsi->cmd, &wd->wdregs[3], 16);
++        int fault=amigarom_storage_fault(scsi->hfd?&scsi->hfd->hfd:NULL,scsi->cmd,true);
++        if(fault) {
++            wd->wd_selected=0;
++            wd->wdregs[WD_COMMAND_PHASE]=0;
++            if(fault==AROS_FAULT_TIMEOUT) return;
++            if(fault==AROS_FAULT_SELECT) set_status(wd,CSR_TIMEOUT,0);
++            else if(fault==AROS_FAULT_RESET) set_status(wd,CSR_RESET,0);
++            else set_status(wd,CSR_UNEXP|PHS_STATUS,0);
++            return;
++        }
+ 		scsi->data_len = tmp_tc;
+ 		scsi_emulate_analyze (scsi);
+ 		settc (wd, scsi->cmd_len);
+diff --git a/src/hardfile.cpp b/src/hardfile.cpp
+index 565a998..05d2e98 100644
+--- a/src/hardfile.cpp
++++ b/src/hardfile.cpp
+@@ -29,6 +29,112 @@
+ #include "zfile.h"
+ #include "ide.h"
+ #include "debug.h"
++#include "amigarom_storage_test.h"
++#include <map>
++#include <set>
++#include <vector>
++#include <mutex>
++#if !defined(_WIN32)
++#include <unistd.h>
++#endif
++
++/* Explicit opt-in Linux/WSL test fixture. Only reserved sectors 16..63 are
++ * volatile; ordinary filesystem sectors retain upstream behavior. No ROM
++ * trap, guest-result override, or changed behavior without the environment. */
++struct aros_storage_state {
++    std::map<unsigned, std::vector<uae_u8> > dirty;
++    std::set<unsigned> used;
++};
++static std::map<hardfiledata *, aros_storage_state> aros_storage_states;
++static std::mutex aros_storage_lock;
++bool amigarom_storage_enabled(void) { return getenv("AMIGAROM_STORAGE_TEST") != NULL; }
++static void aros_storage_log(hardfiledata *hfd,const char *event,unsigned lba,unsigned value)
++{
++    write_log("STORAGE_TEST event=%s image=%s lun=%d lba=%u value=%u\n",event,hfd->ci.rootdir,hfd->virtual_scsi_lun,lba,value);
++}
++int amigarom_storage_fault(hardfiledata *hfd,const uae_u8 *cdb,bool controller)
++{
++    if(!hfd || !amigarom_storage_enabled()) return AROS_FAULT_NONE;
++    unsigned cmd=cdb[0],lba=(cdb[2]<<24)|(cdb[3]<<16)|(cdb[4]<<8)|cdb[5],kind=0;
++    if(cmd!=0x28 && cmd!=0x2a && cmd!=0x35) return 0;
++    if(cmd==0x28) {
++        switch(lba) {
++        case 32:kind=AROS_FAULT_SELECT;break;
++        case 33:kind=AROS_FAULT_UA;break;
++        case 34:kind=AROS_FAULT_READY;break;
++        case 35:case 45:kind=AROS_FAULT_MEDIUM;break;
++        case 36:kind=AROS_FAULT_PHASE;break;
++        case 37:kind=AROS_FAULT_SHORT;break;
++        case 38:kind=AROS_FAULT_RESET;break;
++        case 39:kind=AROS_FAULT_TIMEOUT;break;
++        }
++    } else if(cmd==0x2a) {
++        if(lba==40) kind=AROS_FAULT_UA;
++        if(lba==48) kind=AROS_FAULT_MEDIUM;
++    }
++    bool transport=kind>=AROS_FAULT_SELECT && kind<=AROS_FAULT_TIMEOUT;
++    if(cmd!=0x35 && (!kind || controller!=transport)) return 0;
++    if(cmd==0x35 && controller) return 0;
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    aros_storage_state &state=aros_storage_states[hfd];
++    if(cmd==0x35) {
++        if(!state.dirty.count(56)) return 0;
++        kind=AROS_FAULT_MEDIUM;
++        lba=56;
++    }
++    unsigned key=cmd*256+lba;
++    bool permanent=(cmd==0x28 && (lba==35 || lba==45)) || (cmd==0x2a && lba==48);
++    if(!permanent && !state.used.insert(key).second) return 0;
++    aros_storage_log(hfd,"inject",lba,kind);
++    return kind;
++}
++int amigarom_storage_fault_handle(void *handle,const uint8_t *cmd,bool controller)
++{
++    scsi_data *sd=(scsi_data *)handle;
++    return amigarom_storage_fault(sd && sd->hfd?&sd->hfd->hfd:NULL,cmd,controller);
++}
++static int aros_storage_read(hardfiledata *hfd,uae_u8 *data,uae_u64 offset,int len)
++{
++    if(!amigarom_storage_enabled() || len!=512 || offset<16*512 || offset>=64*512)
++        return hdf_read(hfd,data,offset,len);
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    unsigned lba=offset/512;
++    aros_storage_state &state=aros_storage_states[hfd];
++    if(state.dirty.count(lba)) { memcpy(data,&state.dirty[lba][0],512); return 512; }
++    return hdf_read(hfd,data,offset,len);
++}
++static int aros_storage_write(hardfiledata *hfd,uae_u8 *data,uae_u64 offset,int len)
++{
++    if(!amigarom_storage_enabled() || len!=512 || offset<16*512 || offset>=64*512)
++        return hdf_write(hfd,data,offset,len);
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    unsigned lba=offset/512;
++    aros_storage_states[hfd].dirty[lba]=std::vector<uae_u8>(data,data+512);
++    aros_storage_log(hfd,"volatile_write",lba,512);
++    return 512;
++}
++static bool aros_storage_flush(hardfiledata *hfd)
++{
++    if(!amigarom_storage_enabled()) return true;
++    std::lock_guard<std::mutex> guard(aros_storage_lock);
++    aros_storage_state &state=aros_storage_states[hfd];
++    unsigned count=state.dirty.size();
++    for(auto &block:state.dirty) {
++        if(hdf_write(hfd,&block.second[0],(uae_u64)block.first*512,512)!=512) return false;
++    }
++#if !defined(_WIN32)
++    FILE *file=fopen(hfd->ci.rootdir,"r+b");
++    if(!file) return false;
++    int result=fsync(fileno(file));
++    fclose(file);
++    if(result) return false;
++#else
++    return false; /* This durable-media fixture is tested on Linux/WSL only. */
++#endif
++    state.dirty.clear();
++    aros_storage_log(hfd,"sync_cache",0,count);
++    return true;
++}
+ 
+ #ifdef WITH_CHD
+ #include "archivers/chd/chdtypes.h"
+@@ -592,6 +698,14 @@ int hdf_open (struct hardfiledata *hfd)
+ 
+ void hdf_close (struct hardfiledata *hfd)
+ {
++    if(amigarom_storage_enabled()) {
++        std::lock_guard<std::mutex> guard(aros_storage_lock);
++        auto it=aros_storage_states.find(hfd);
++        if(it!=aros_storage_states.end()) {
++            aros_storage_log(hfd,"power_loss_discard",0,it->second.dirty.size());
++            aros_storage_states.erase(it);
++        }
++    }
+ 	hdf_flush_cache (hfd);
+ 	hdf_close_target (hfd);
+ #ifdef WITH_CHD
+@@ -1188,6 +1302,7 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 	int status = 0;
+ 	int lun;
+ 	uae_u8 cmd;
++    int test_fault=0;
+ 	bool sasi = hfd->ci.unit_feature_level >= HD_LEVEL_SASI && hfd->ci.unit_feature_level <= HD_LEVEL_SASI_ENHANCED;
+ 	bool sasie = hfd->ci.unit_feature_level == HD_LEVEL_SASI_ENHANCED;
+ 	bool omti = hfd->ci.unit_feature_level == HD_LEVEL_SASI_CHS;
+@@ -1223,6 +1338,18 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 		goto scsi_done;
+ 	}
+ 
++    test_fault=amigarom_storage_fault(hfd,cmdbuf,false);
++    if(test_fault>=AROS_FAULT_UA) {
++        status=2;
++        memset(s,0,18);
++        s[0]=0x70;s[7]=10;
++        s[2]=test_fault==AROS_FAULT_UA?6:test_fault==AROS_FAULT_READY?2:3;
++        s[12]=test_fault==AROS_FAULT_UA?0x29:test_fault==AROS_FAULT_READY?4:cmd==0x28?0x11:0x0c;
++        s[13]=test_fault==AROS_FAULT_READY?1:0;
++        ls=18;
++        goto scsi_done;
++    }
++
+ 	if (sasi || omti) {
+ 		int i;
+ 		for (i = 0; sasi_commands[i] != 0xff; i++) {
+@@ -1594,7 +1721,8 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 		len *= hfd->ci.blocksize;
+ 		if (!checkbounds (hfd, offset, len))
+ 			goto outofbounds;
+-		scsi_len = (uae_u32)cmd_readx (hfd, scsi_data, offset, len);
++		scsi_len = aros_storage_read(hfd,scsi_data,offset,len);
++        if(test_fault==AROS_FAULT_SHORT && scsi_len>256) scsi_len=256;
+ 		break;
+ 	case 0x2a: /* WRITE (10) */
+ 		if (nodisk (hfd))
+@@ -1607,7 +1735,7 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 		len *= hfd->ci.blocksize;
+ 		if (!checkbounds (hfd, offset, len))
+ 			goto outofbounds;
+-		scsi_len = (uae_u32)cmd_writex (hfd, scsi_data, offset, len);
++		scsi_len = aros_storage_write(hfd,scsi_data,offset,len);
+ 		break;
+ 	case 0x2f: /* VERIFY (10) */
+ 		{
+@@ -1640,6 +1768,10 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 	case 0x35: /* SYNCRONIZE CACHE (10) */
+ 		if (nodisk (hfd))
+ 			goto nodisk;
++        if(!aros_storage_flush(hfd)) {
++            status=2;memset(s,0,18);s[0]=0x70;s[2]=3;s[7]=10;s[12]=0x0c;ls=18;
++            goto scsi_done;
++        }
+ 		scsi_len = 0;
+ 		break;
+ 	case 0xa8: /* READ (12) */
+diff --git a/src/include/amigarom_storage_test.h b/src/include/amigarom_storage_test.h
+new file mode 100644
+index 0000000..82a5084
+--- /dev/null
++++ b/src/include/amigarom_storage_test.h
+@@ -0,0 +1,12 @@
++/* Optional deterministic storage test fixture. GPL v2, like FS-UAE. */
++#ifndef AMIGAROM_STORAGE_TEST_H
++#define AMIGAROM_STORAGE_TEST_H
++#include <stdint.h>
++struct hardfiledata;
++enum { AROS_FAULT_NONE, AROS_FAULT_SELECT, AROS_FAULT_PHASE,
++       AROS_FAULT_RESET, AROS_FAULT_TIMEOUT, AROS_FAULT_SHORT,
++       AROS_FAULT_UA, AROS_FAULT_READY, AROS_FAULT_MEDIUM };
++int amigarom_storage_fault(struct hardfiledata *, const uint8_t *, bool);
++int amigarom_storage_fault_handle(void *, const uint8_t *, bool);
++bool amigarom_storage_enabled(void);
++#endif
+diff --git a/src/ncr_scsi.cpp b/src/ncr_scsi.cpp
+index 5d7bf18..1aaccc4 100644
+--- a/src/ncr_scsi.cpp
++++ b/src/ncr_scsi.cpp
+@@ -346,7 +346,7 @@ SCSIDevice *scsi710_device_find(SCSIBus *bus, int channel, int target, int lun)
+ }
+ void scsi710_req_cancel(SCSIRequest *req)
+ {
+-	write_log (_T("scsi_req_cancel\n"));
++    lsi710_request_cancelled(req);
+ }
+ 
+ int pci710_dma_rw(PCIDevice *dev, dma_addr_t addr, void *buf, dma_addr_t len, DMADirection dir)
+diff --git a/src/qemuvga/lsi53c710.cpp b/src/qemuvga/lsi53c710.cpp
+index b69ff91..3edf293 100644
+--- a/src/qemuvga/lsi53c710.cpp
++++ b/src/qemuvga/lsi53c710.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include "qemuuaeglue.h"
+ #include "queue.h"
++#include "amigarom_storage_test.h"
+ 
+ //#include "hw/hw.h"
+ //#include "hw/pci/pci.h"
+@@ -749,6 +750,14 @@ static void lsi_do_command(LSIState710 *s)
+         return;
+     }
+ 
++    int fault=amigarom_storage_fault_handle(dev->handle,buf,true);
++    if(fault) {
++        lsi_disconnect(s);
++        if(fault==AROS_FAULT_TIMEOUT) lsi_stop_script(s);
++        else lsi_script_scsi_interrupt(s,fault==AROS_FAULT_SELECT?LSI_SSTAT0_STO:fault==AROS_FAULT_RESET?LSI_SSTAT0_RST:LSI_SSTAT0_MA);
++        return;
++    }
++
+     assert(s->current == NULL);
+     s->current = (lsi_request*)calloc(sizeof(lsi_request), 1);
+     s->current->tag = s->select_tag;
+@@ -1827,6 +1836,12 @@ static void lsi_reg_writeb(LSIState710 *s, int offset, uint8_t val)
+ 	case 0x21: /* ISTAT */
+         s->istat = (s->istat & 0x0f) | (val & 0xf0);
+         if (val & LSI_ISTAT_ABRT) {
++            if(s->current) scsi710_req_cancel(s->current->req);
++            lsi_request *queued,*next;
++            QTAILQ_FOREACH_SAFE(queued,&s->queue,next,next) {
++                scsi710_req_cancel(queued->req);
++            }
++            lsi_disconnect(s);
+             lsi_script_dma_interrupt(s, LSI_DSTAT_ABRT);
+         }
+         if (s->waiting == 1 && (val & LSI_ISTAT_SIGP)) {

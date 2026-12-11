@@ -1,0 +1,197 @@
+diff --git a/arch/m68k-amiga/devs/native_scsi_deadlines.h b/arch/m68k-amiga/devs/native_scsi_deadlines.h
+new file mode 100644
+index 00000000..884153e7
+--- /dev/null
++++ b/arch/m68k-amiga/devs/native_scsi_deadlines.h
+@@ -0,0 +1,21 @@
++/* Original native WD/NCR deadline control ABI. AROS Public License 1.1.
++ * Private commands, not a standard AmigaOS scsi.device interface.
++ * Pass this fixed versioned structure in io_Data, io_Length=sizeof(struct).
++ * GET returns effective milliseconds. SET accepts 20..120000 ms per class;
++ * zero selects the 2000 ms default. Settings belong to the opened unit and
++ * affect subsequently executed hardware commands, including each retry.
++ */
++#ifndef AMIGAROM_SCSI_DEADLINES_H
++#define AMIGAROM_SCSI_DEADLINES_H
++#include <exec/types.h>
++#define NSCMD_GETDEADLINES 0x8001
++#define NSCMD_SETDEADLINES 0x8002
++#define NS_DEADLINE_VERSION 1
++#define NS_DEADLINE_DEFAULT 2000UL
++#define NS_DEADLINE_MIN 20UL
++#define NS_DEADLINE_MAX 120000UL
++struct NativeSCSIDeadlines {
++    ULONG version;
++    ULONG read_ms,write_ms,flush_ms;
++};
++#endif
+diff --git a/arch/m68k-amiga/devs/native_storage_queue.h b/arch/m68k-amiga/devs/native_storage_queue.h
+index 92eb48c8..0e0a5b9d 100644
+--- a/arch/m68k-amiga/devs/native_storage_queue.h
++++ b/arch/m68k-amiga/devs/native_storage_queue.h
+@@ -10,6 +10,8 @@
+ #include <exec/errors.h>
+ #include <exec/memory.h>
+ #include <exec/interrupts.h>
++#include <exec/execbase.h>
++#include "native_scsi_deadlines.h"
+ #include <hardware/intbits.h>
+ #include <utility/tagitem.h>
+ #include <clib/alib_protos.h>
+@@ -23,6 +25,7 @@ struct NativeStorageQueue {
+     volatile ULONG ticks,irq_status,irq_cookie;
+     ULONG generation,expected_cookie;
+     ULONG irq_count,ignored;
++    ULONG deadline_ms,deadline_ticks;
+ };
+ 
+ #define STORAGE_WAKE SIGBREAKF_CTRL_E
+@@ -31,7 +34,7 @@ struct NativeStorageQueue {
+ static AROS_INTH1(storage_watchdog,struct NativeStorageQueue *,q)
+ {
+     AROS_INTFUNC_INIT
+-    if(q->armed && q->ticks && !--q->ticks) {
++    if(q->armed && !q->irq_done && q->ticks && !--q->ticks) {
+         q->expired=TRUE;
+         Signal(q->port.mp_SigTask,STORAGE_WAKE);
+     }
+@@ -47,7 +50,15 @@ static void storage_arm(struct NativeStorageQueue *q)
+     q->expected_cookie=0x4e000000UL | (q->generation&0xffffffUL);
+     q->irq_done=FALSE;q->expired=FALSE;
+     q->irq_status=0;q->irq_cookie=0;
+-    q->ticks=STORAGE_DEADLINE;q->armed=TRUE;
++    {
++        struct ExecBase *sys=*(struct ExecBase **)4;
++        ULONG hz=sys->VBlankFrequency;
++        ULONG ms=q->deadline_ms?q->deadline_ms:NS_DEADLINE_DEFAULT;
++        if(hz<40 || hz>100) hz=50;
++        q->deadline_ticks=(ms*hz+999)/1000;
++        q->ticks=q->deadline_ticks;
++    }
++    q->armed=TRUE;
+ }
+ 
+ /* No hardware polling after startup. Signals cannot be lost between the
+@@ -62,7 +73,9 @@ static LONG storage_wait(struct NativeStorageQueue *q)
+         else if(q->expired) result=-1;
+         if(result) {
+             BOOL race=q->cancelled && q->expired;
++            BOOL expired=q->expired;
+             q->armed=FALSE;q->ticks=0;Enable();
++            if(expired) bug("[STORAGEDEADLINE] expired gen %lu ms %lu ticks %lu\n",q->generation,q->deadline_ms?q->deadline_ms:NS_DEADLINE_DEFAULT,q->deadline_ticks);
+             if(race) bug("[STORAGEIRQ] deadline-cancel gen %lu\n",q->generation);
+             return result;
+         }
+@@ -71,6 +84,28 @@ static LONG storage_wait(struct NativeStorageQueue *q)
+     }
+ }
+ 
++static LONG storage_deadlines(struct IOStdReq *io,ULONG *values)
++{
++    struct NativeSCSIDeadlines *cfg=io->io_Data;
++    ULONG requested[3],i;
++    if(!cfg || io->io_Length!=sizeof(*cfg)) return IOERR_BADLENGTH;
++    if(cfg->version!=NS_DEADLINE_VERSION) return IOERR_BADLENGTH;
++    if(io->io_Command==NSCMD_SETDEADLINES) {
++        requested[0]=cfg->read_ms;requested[1]=cfg->write_ms;requested[2]=cfg->flush_ms;
++        for(i=0;i<3;i++) {
++            if(!requested[i]) requested[i]=NS_DEADLINE_DEFAULT;
++            if(requested[i]<NS_DEADLINE_MIN || requested[i]>NS_DEADLINE_MAX) return IOERR_BADLENGTH;
++        }
++        for(i=0;i<3;i++) values[i]=requested[i];
++    } else {
++        cfg->read_ms=values[0]?values[0]:NS_DEADLINE_DEFAULT;
++        cfg->write_ms=values[1]?values[1]:NS_DEADLINE_DEFAULT;
++        cfg->flush_ms=values[2]?values[2]:NS_DEADLINE_DEFAULT;
++    }
++    io->io_Actual=sizeof(*cfg);
++    return 0;
++}
++
+ static BOOL storage_start(struct NativeStorageQueue **slot,APTR entry,APTR base,CONST_STRPTR name,APTR irq_code)
+ {
+     struct NativeStorageQueue *q=AllocMem(sizeof(*q),MEMF_PUBLIC|MEMF_CLEAR);
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index e4785154..c3763b71 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -34,7 +34,7 @@ static AROS_INTH1(storage_irq,struct NativeSCSIBase *,b)
+     if(q && (DMAW(0x0a)&4) && (ASR&0x80)) {
+         ULONG status=rd(0x17);
+         DMAW(0x0a)&=~4;
+-        if(q->armed) {
++        if(q->armed && !q->expired) {
+             q->irq_status=status;q->irq_done=TRUE;q->irq_count++;
+             Signal(q->port.mp_SigTask,STORAGE_WAKE);
+         } else q->ignored++;
+@@ -228,6 +228,7 @@ static void perform_io(LIBBASETYPEPTR b,struct IOStdReq *io)
+ {
+     struct NativeSCSIUnit *u = (APTR)io->io_Unit;
+     io->io_Error = 0; io->io_Actual = 0;
++    b->queue->deadline_ms=u->deadlines[io->io_Command==CMD_WRITE?1:io->io_Command==CMD_UPDATE?2:0];
+     switch (io->io_Command) {
+     case CMD_READ: case CMD_WRITE: {
+         ULONG sector = io->io_Offset / 512, count = io->io_Length / 512, i;
+@@ -248,6 +249,8 @@ static void perform_io(LIBBASETYPEPTR b,struct IOStdReq *io)
+         }
+         break;
+     }
++    case NSCMD_GETDEADLINES:case NSCMD_SETDEADLINES:
++        io->io_Error=storage_deadlines(io,u->deadlines);break;
+     case TD_GETGEOMETRY: {
+         struct DriveGeometry *g = io->io_Data;
+         if (!g || io->io_Length < sizeof(*g)) { io->io_Error = IOERR_BADLENGTH; break; }
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+index beb94cf3..07f5c2a2 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+@@ -6,6 +6,7 @@
+ struct NativeSCSIUnit {
+     struct Unit unit;
+     ULONG blocks;
++    ULONG deadlines[3];
+     UBYTE target, lun;
+     BOOL present;
+     char name[8];
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+index 1a8139c0..2b55ede8 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+@@ -60,7 +60,7 @@ static AROS_INTH1(storage_irq,struct NativeNCRBase *,b)
+         if(istat&1) dstat=nr(0x0c);
+         if(istat&2) sstat=nr(0x0d);
+         if(dstat&4) cookie=nr32(0x30);
+-        if(q->armed && (!(dstat&4) || cookie==q->expected_cookie)) {
++        if(q->armed && !q->expired && (!(dstat&4) || cookie==q->expected_cookie)) {
+             nw(0x03,0);nw(0x39,0);
+             q->irq_status=((ULONG)dstat<<8)|sstat;q->irq_cookie=cookie;
+             q->irq_done=TRUE;q->irq_count++;
+@@ -253,6 +253,7 @@ static void perform_io(LIBBASETYPEPTR b,struct IOStdReq *io)
+ {
+     struct NCRUnit *u=(APTR)io->io_Unit;
+     io->io_Error=0;io->io_Actual=0;
++    b->queue->deadline_ms=u->deadlines[io->io_Command==CMD_WRITE?1:io->io_Command==CMD_UPDATE?2:0];
+     switch(io->io_Command) {
+     case CMD_READ:case CMD_WRITE: {
+         ULONG sector=io->io_Offset/512,count=io->io_Length/512,i;
+@@ -271,6 +272,8 @@ static void perform_io(LIBBASETYPEPTR b,struct IOStdReq *io)
+         }
+         break;
+     }
++    case NSCMD_GETDEADLINES:case NSCMD_SETDEADLINES:
++        io->io_Error=storage_deadlines(io,u->deadlines);break;
+     case TD_GETGEOMETRY: {
+         struct DriveGeometry *g=io->io_Data;
+         if(!g||io->io_Length<sizeof(*g)) { io->io_Error=IOERR_BADLENGTH;break; }
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+index 78e7e7d2..33d6e4b9 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+@@ -6,6 +6,7 @@
+ struct NCRUnit {
+     struct Unit unit;
+     ULONG blocks;
++    ULONG deadlines[3];
+     BOOL present;
+     UBYTE target;
+     char name[8];

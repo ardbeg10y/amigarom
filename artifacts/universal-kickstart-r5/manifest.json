@@ -1,0 +1,59 @@
+{
+  "format": "UAE combined ROM, extension then main",
+  "images": {
+    "aros-universal-kickstart.rom": {
+      "bytes": 1048576,
+      "sha256": "833cd9ab494237e536c91fef57c1e32334161623d83753905bfdc3fbd5d891b5",
+      "banks": [
+        {
+          "source": "aros-amiga-m68k-ext.bin",
+          "offset": 0,
+          "load_address": "0xe00000",
+          "bytes": 524288,
+          "sha256": "744f8e6404196258a256c6388bce8c200abb2fe92190c1712c64da54e9d6c698"
+        },
+        {
+          "source": "aros-amiga-m68k-rom.bin",
+          "offset": 524288,
+          "load_address": "0xf80000",
+          "bytes": 524288,
+          "sha256": "5049efbe6760b5091ebfc12bd1748cf870b6683d2ea56e1e1efca8c97dab2165"
+        }
+      ],
+      "source_revision": "656d2825b63dce8e3acca5e139197864169dc209"
+    },
+    "aros-cdtv-kickstart.rom": {
+      "bytes": 1048576,
+      "sha256": "c42282fcf8826f04ad9ac24fb67a4b93628e7037ea977635c7dcc44b6bbe2a98",
+      "banks": [
+        {
+          "source": "aros-cdtv-ext.bin",
+          "offset": 0,
+          "load_address": "0xf00000",
+          "bytes": 524288,
+          "sha256": "a17fb053d24bb617186939a057035c062ba2984a0d96f0d5ef2c398330768515"
+        },
+        {
+          "source": "aros-cdtv-rom.bin",
+          "offset": 524288,
+          "load_address": "0xf80000",
+          "bytes": 524288,
+          "sha256": "5b044e62071c9480f61eede7b9d9157bc8a309e5aea0d588998513730b9fee9f"
+        }
+      ],
+      "source_revision": "656d2825b63dce8e3acca5e139197864169dc209"
+    }
+  },
+  "companion_disk_libraries": {
+    "Libs/asl.library": {
+      "bytes": 125392,
+      "sha256": "66c61d7ab399371b7d989f94311d1f852b2b22cb2a5e6a7b7cdc950c91ee89c4",
+      "patch": "patches/0027-asl-classic-requester-buffers.patch"
+    },
+    "Libs/iffparse.library": {
+      "bytes": 26612,
+      "sha256": "a67940713d4d1908b58d089b54c73aa8a56d4f94af76091adbe5ff49c961b6ac",
+      "patch": "patches/0026-iffparse-m68k-hook-a4.patch"
+    }
+  }
+}

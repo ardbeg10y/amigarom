@@ -1,0 +1,50 @@
+{
+  "source_sha256": "681073d8ff4091c5322cef85be1d3b51259eb1edb9ec45ee7cf7e6df6922758e",
+  "fixtures": [
+    {
+      "name": "wd",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/dma-cancel-media-v1/wd/rdb/native-test.hdf",
+      "sha256": "606a1b667422a52c3ae382906885c10a90acfe112f8d90542d62ab4397e5ac57",
+      "hunk_sha256": "2a39debdbd33b86e217ffdaaeb20ad61cc0ef6f4586f1e548d39e7cca7d07219"
+    },
+    {
+      "name": "wd-lun1",
+      "device": "scsi_a3000.device",
+      "unit": 10,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/dma-cancel-media-v1/wd-lun1/rdb/native-test.hdf",
+      "sha256": "c22dd756987a4ff89ea91a736f0f1e439db217568d97b2040131506fff0043f5",
+      "hunk_sha256": "2a39debdbd33b86e217ffdaaeb20ad61cc0ef6f4586f1e548d39e7cca7d07219"
+    },
+    {
+      "name": "ncr",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/dma-cancel-media-v1/ncr/rdb/native-test.hdf",
+      "sha256": "5e6cc66cb726f1dfbb0f8b1ac4a47cb77ceab165e097c18cd2b9849b7bf5b938",
+      "hunk_sha256": "2a39debdbd33b86e217ffdaaeb20ad61cc0ef6f4586f1e548d39e7cca7d07219"
+    },
+    {
+      "name": "wd-control",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "control": true,
+      "image": "/home/jsopanen/.cache/amigarom/dma-cancel-media-v1/wd-control/rdb/native-test.hdf",
+      "sha256": "d7efd73f89b897b38927263555a24333b72bff4c1866ebd61defaefa116207f2",
+      "hunk_sha256": "2a39debdbd33b86e217ffdaaeb20ad61cc0ef6f4586f1e548d39e7cca7d07219"
+    },
+    {
+      "name": "ncr-control",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "control": true,
+      "image": "/home/jsopanen/.cache/amigarom/dma-cancel-media-v1/ncr-control/rdb/native-test.hdf",
+      "sha256": "ef6713d9975cbb70a758c06bf31c7f353e51520e72c53737e7d4179f6ba9525e",
+      "hunk_sha256": "2a39debdbd33b86e217ffdaaeb20ad61cc0ef6f4586f1e548d39e7cca7d07219"
+    }
+  ]
+}

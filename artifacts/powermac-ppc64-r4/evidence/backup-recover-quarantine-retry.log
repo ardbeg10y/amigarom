@@ -1,0 +1,50 @@
+C>> annot manage 'RAID controller' PCI device type '<NULL>':
+>>  1095 3112 (1 4 0)
+>> set_property: NULL phandle
+
+>> =============================================================
+>> OpenBIOS 1.1 [Sep 24 2024 19:56]
+>> Configuration device id QEMU version 1 machine id 3
+>> CPUs: 1
+>> Memory: 1024M
+>> UUID: 00000000-0000-0000-0000-000000000000
+>> CPU type PowerPC,970FX
+milliseconds isn't unique.
+>> [ppc] Kernel already loaded (0x01000000 + 0x007a0230) (initrd 0x00000000 + 0x00000000)
+>> [ppc] Kernel command line: econsole nofbcon nogfx netdebug=off k2sata-test-sii3112 k2sata-write=on
+>> switching to new context:
+>> call-method config-l@ failed with error ffffffdf
+>> call-method map-in failed with error ffffffdf
+[KRN] Running in real mode, MSR=8000000000002000
+[KRN] Exception vectors installed, MSR=8000000000002000
+[exec] AROS for Power Mac G5, 64-bit - The AROS Research OS
+[exec] Create memory header @0000000004000000 - 000000000fffffff
+[exec] Prepare exec base in 0000000004000000
+[exec] ExecBase at 00000000040007a0
+[exec] InitCode(RTF_SINGLETASK)
+[KRN] Entered Kernel_Init()
+[KRN] Kernel_Init done, staying in supervisor mode
+[exec] InitCode(RTF_COLDSTART)
+[Vesa] HwInit: No Vesa information from the bootloader. Failing
+[NVidia] Initialization
+[NVidia] Disabled on the kernel command line
+[SATA] unit=0 model=QEMU HARDDISK sectors=18432 LBA48, 512-byte PIO
+[SATA-DMA] unit=0 mode=45 PRD=017a0000 bounce=01760000 completion=OpenPIC IRQ
+[SATA] k2sata.device registered: 2 controller ports, writes enabled
+[SATA] unit=0 added as SD0 for partition scanning
+[BootFiles] 10 files copied to RAM:, 0 failed
+Copyright © 1995-2026, The AROS Development Team.
+Licensed under the AROS Public License.
+Version Git 31b5be97e3 (https://github.com/kaffeine1/kaffeine.git)
+built on 2026-11-17.
+1> RAM:C/Assign LIBS: RAM:Libs
+1> RAM:C/PPC64PrefsTest resume-ba[KRN] 50 ticks, 663 syscalls, 596 dispatches, last task "ECON"
+ckup
+PASS production utility resumes interrupted recovery
+PASS restore exact expected snapshot bytes
+PASS preserve original quarantine bytes
+PASS remove staging files after successful retry
+PASS repeat recovery on restored snapshot
+PPC64_PREFS_PASS
+1> [KRN] 100 ticks, 1498 syscalls, 1363 dispatches, last task "ECON"
+qemu-system-ppc64: terminating on signal 15 from pid 1780611 (python3)

@@ -1,0 +1,16 @@
+diff --git a/arch/m68k-amiga/boot/mmu.c b/arch/m68k-amiga/boot/mmu.c
+index 0e9ca95f..892dbe6f 100644
+--- a/arch/m68k-amiga/boot/mmu.c
++++ b/arch/m68k-amiga/boot/mmu.c
+@@ -300,6 +300,11 @@ static AROS_UFH3 (APTR, Init,
+         }
+         CloseLibrary(ExpansionBase);
+         
++        /* UAE relocates its runtime ROM to 0xef0000 on A3000/CDTV and
++         * accelerator configurations. It is not a ConfigDev, so the loop
++         * above does not map its resource names and trap entry points. */
++        mmuio(KernelBase, 0x00ef0000, 0x00010000);
++
+         /* Some boards may use this as an IO.. */
+         mmuio(KernelBase, 0x00f00000, 0x00080000);
+         /* ROM areas */

@@ -1,0 +1,29 @@
+diff --git a/rom/filesys/cdfs/cdfs.c b/rom/filesys/cdfs/cdfs.c
+index 7e93fec0..7303b20f 100644
+--- a/rom/filesys/cdfs/cdfs.c
++++ b/rom/filesys/cdfs/cdfs.c
+@@ -473,7 +473,24 @@ LONG CDFS_Handler(struct ExecBase *SysBase)
+             case ACTION_(FH_FROM_LOCK):
+                 {
+                     struct FileHandle *fh = BADDR(dp->dp_Arg1);
++                    struct CDFSLock *fl = B_LOCK(dp->dp_Arg2);
++                    struct CDFSVolume *vol;
++
++                    vol = CDFS_DevicePresent(cdfs, dev, &fl, &res, &res2);
++                    if (!vol) break;
++                    if (!fh || !dp->dp_Arg2) {
++                        res = DOSFALSE;
++                        res2 = ERROR_INVALID_LOCK;
++                        break;
++                    }
++                    if (fl->cl_FileInfoBlock.fib_DirEntryType > 0) {
++                        res = DOSFALSE;
++                        res2 = ERROR_OBJECT_WRONG_TYPE;
++                        break;
++                    }
+                     fh->fh_Arg1 = dp->dp_Arg2;
++                    res = DOSTRUE;
++                    res2 = 0;
+                 }
+                 break;
+             case ACTION_(FINDINPUT):

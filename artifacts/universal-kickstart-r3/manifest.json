@@ -1,0 +1,47 @@
+{
+  "format": "UAE combined ROM, extension then main",
+  "images": {
+    "aros-universal-kickstart.rom": {
+      "bytes": 1048576,
+      "sha256": "d575f4498316044f60a78457eb5dcbf6730ed8c1d905095d69d701fa0630bbbf",
+      "banks": [
+        {
+          "source": "aros-amiga-m68k-ext.bin",
+          "offset": 0,
+          "load_address": "0xe00000",
+          "bytes": 524288,
+          "sha256": "1ff60031216b4340e936bfac676eaf0e65c400b948895090a47ea9ac4b304c9d"
+        },
+        {
+          "source": "aros-amiga-m68k-rom.bin",
+          "offset": 524288,
+          "load_address": "0xf80000",
+          "bytes": 524288,
+          "sha256": "7d5477d64417cf800a223253d55c97d62c22af16881e47748b09ff100f26cf18"
+        }
+      ],
+      "source_revision": "656d2825b63dce8e3acca5e139197864169dc209"
+    },
+    "aros-cdtv-kickstart.rom": {
+      "bytes": 1048576,
+      "sha256": "4ef8e5d8ac6a5bda029b9294ad1ecdd40f787ad33b6282a3e0adddb63184bb34",
+      "banks": [
+        {
+          "source": "aros-cdtv-ext.bin",
+          "offset": 0,
+          "load_address": "0xf00000",
+          "bytes": 524288,
+          "sha256": "b58c647f4e39d3a6509a825b5cfed9e10ca26ba8f25516fa5781d931c24b1540"
+        },
+        {
+          "source": "aros-cdtv-rom.bin",
+          "offset": 524288,
+          "load_address": "0xf80000",
+          "bytes": 524288,
+          "sha256": "ea9e5096e5b520c65c0c2dac960f0483bd3581ccf480ebabfcb73f65faeb671e"
+        }
+      ],
+      "source_revision": "656d2825b63dce8e3acca5e139197864169dc209"
+    }
+  }
+}

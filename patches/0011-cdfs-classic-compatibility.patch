@@ -1,0 +1,50 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd.c b/arch/m68k-amiga/devs/cd/cd.c
+index 02d4e575..7c674f2d 100644
+--- a/arch/m68k-amiga/devs/cd/cd.c
++++ b/arch/m68k-amiga/devs/cd/cd.c
+@@ -186,9 +186,7 @@ static BOOL cdRegisterVolume(struct cdUnit *unit, const struct DosEnvec *de)
+ 
+         if (devnode)
+         {
+-            /* CDVDFS peaks below 2 KB while booting Microcosm.  The generic
+-             * MakeDosNode() default is 16 KB, all of it scarce chip RAM on
+-             * a stock CD32. */
++            /* Keep a 4 KiB handler stack to conserve stock chip RAM. */
+             devnode->dn_StackSize = 4096;
+             AddBootNode(pp[DE_BOOTPRI + 4], ADNF_STARTPROC, devnode, NULL);
+             
+diff --git a/rom/filesys/cdfs/iso9660.c b/rom/filesys/cdfs/iso9660.c
+index 28e36990..532f7715 100644
+--- a/rom/filesys/cdfs/iso9660.c
++++ b/rom/filesys/cdfs/iso9660.c
+@@ -202,10 +202,15 @@ static BOOL isoParseDir(struct CDFSVolume *vol, struct ISOLock *il, struct isoDi
+         i++;
+     while (i < (dir->DirectoryLength - 3)) {
+         struct rrSystemUse *rr = (APTR)(((UBYTE *)dir) + i);
+-        D(bug("%s: RR @%d [%c%c] (%d)\n", __func__, i, (AROS_BE2WORD(rr->Signature) >> 8) & 0xff, AROS_BE2WORD(rr->Signature) & 0xff, rr->Length));
++        /* System-use entries have byte lengths (SP is seven bytes), so a
++         * following signature can be odd-aligned even in an aligned record.
++         * A word load here faults on a 68000. Decode from bytes explicitly. */
++        const UBYTE *signature_bytes = (const UBYTE *)rr;
++        UWORD signature = ((UWORD)signature_bytes[0] << 8) | signature_bytes[1];
++        D(bug("%s: RR @%d [%c%c] (%d)\n", __func__, i, signature >> 8, signature & 0xff, rr->Length));
+         if (rr->Length < 4 || rr->Length > dir->DirectoryLength - i)
+             goto system_use_done;
+-        switch (AROS_BE2WORD(rr->Signature)) {
++        switch (signature) {
+         case RR_SystemUse_AS:
+             if (rr->Version == RR_SystemUse_AS_VERSION) {
+                 UBYTE *data = &rr->AS.Data[0];
+diff --git a/rom/filesys/cdfs/iso9660.h b/rom/filesys/cdfs/iso9660.h
+index 303bf7ca..d514db00 100644
+--- a/rom/filesys/cdfs/iso9660.h
++++ b/rom/filesys/cdfs/iso9660.h
+@@ -282,7 +282,7 @@ struct rrSystemUse {
+             int8    TableDepth;
+         } __packed SF;
+     };
+-};
++} __packed;
+ 
+ 
+ struct rrSparseFileTable {

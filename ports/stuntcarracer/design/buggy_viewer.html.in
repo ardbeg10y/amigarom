@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14171a">
+<title>Switchyard · Buggy &amp; Track</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font-family: "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+    background: #14171a;
+    color: #f2eee8;
+    --muted: #a7aeb2;
+    --border: #3e474e;
+    --orange: #ff895e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1560px; margin: auto; padding: clamp(16px, 4vw, 54px); }
+  header { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+  h1 { margin: 2px 0 0; font-size: clamp(32px, 6vw, 66px); line-height: .94; letter-spacing: -.057em; }
+  .subtitle { color: var(--orange); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .18em; }
+  a, button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 10px 14px; min-height: 42px; border: 1px solid var(--border);
+    border-radius: 5px; color: inherit; background: #22282d; font: inherit;
+    font-size: 14px; font-weight: 600; white-space: nowrap; text-decoration: none; cursor: pointer;
+  }
+  a:hover, button:hover { background: #313941; }
+  :focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+  [aria-pressed=true] { border-color: #8f4b36; color: #ffb59b; background: #3e2924; }
+  .stage {
+    position: relative; height: clamp(360px, calc(100svh - 266px), 860px); overflow: hidden;
+    border: 1px solid var(--border); border-radius: 9px;
+    background: radial-gradient(ellipse at 48% 44%, #454e55, #272f36 53%, #171d22 100%);
+  }
+  .stage.course { background: linear-gradient(#719eba 0%, #a3cad7 50%, #e8cdb4 89%); }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  canvas:focus-visible { outline-offset: -4px; }
+  .view-name {
+    pointer-events: none; position: absolute; left: 16px; top: 16px; padding: 7px 10px;
+    border-radius: 4px; border: 1px solid #56616a; background: #1c242bd9;
+    color: #e7edf0; font-size: 12px;
+  }
+  .error { position: absolute; inset: 38% 24px auto; text-align: center; }
+  footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hint { color: var(--muted); margin: 0; font-size: 13px; }
+  details { margin-top: 15px; border-top: 1px solid var(--border); padding-top: 12px; color: var(--muted); font-size: 13px; }
+  summary { width: fit-content; cursor: pointer; }
+  .references { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  @media (max-width: 580px) {
+    header { align-items: center; margin-bottom: 16px; }
+    a, button { padding-inline: 11px; }
+    .stage { height: clamp(360px, 62svh, 540px); }
+    .view-name { left: 10px; top: 10px; }
+  }
+</style>
+<main>
+  <header>
+    <div>
+      <div class="subtitle">Buggy &amp; track viewer</div>
+      <h1>Switchyard</h1>
+    </div>
+    <a id="download" download="switchyard-buggy.glb" hidden>
+      <span aria-hidden="true">↓</span> Download GLB
+    </a>
+  </header>
+  <div class="stage">
+    <canvas tabindex="0" aria-label="Interactive 3D Switchyard buggy and track" aria-describedby="controls"></canvas>
+    <div class="view-name" aria-live="polite">Front three-quarter</div>
+    <p class="error" role="status" hidden></p>
+  </div>
+  <footer>
+    <nav aria-label="Camera view">
+      <button data-view="exterior" aria-pressed="true">Orbit</button>
+      <button data-view="side" aria-pressed="false">Side</button>
+      <button data-view="cockpit" aria-pressed="false">Cockpit</button>
+      <button data-view="track" aria-pressed="false">Track</button>
+      <button data-view="race" aria-pressed="false">Race POV</button>
+      <button id="reset">Reset view</button>
+    </nav>
+    <p class="hint" id="controls">Drag or use arrow keys to look · Scroll or use + / − to zoom</p>
+  </footer>
+  <details>
+    <summary>Edge Barracuda Mk II references</summary>
+    <div class="references">
+      <a href="https://cdn.shopify.com/s/files/1/1417/7406/files/Arnas_Rinkevicius_Barracuda_1_480x480.jpg?v=1651209932" target="_blank" rel="noopener">Front photo</a>
+      <a href="https://cdn.shopify.com/s/files/1/1417/7406/files/Arnas_Rinkevicius_Barracuda_2_480x480.jpg?v=1651209979" target="_blank" rel="noopener">Rear photo</a>
+      <a href="https://cdn.shopify.com/s/files/1/1417/7406/files/BC_render11_large.JPG?v=1495001743" target="_blank" rel="noopener">Rear CAD view</a>
+      <a href="https://theedgeproducts.com/collections/the-barracuda" target="_blank" rel="noopener">Manufacturer specs</a>
+    </div>
+  </details>
+</main>
+<script id="buggy-glb" type="application/octet-stream">{{BUGGY_GLB_BASE64}}</script>
+<script id="track-glb" type="application/octet-stream">{{TRACK_GLB_BASE64}}</script>
+<script>
+  "use strict";
+
+  const canvas = document.querySelector("canvas");
+  const label = document.querySelector(".view-name");
+  const errorMessage = document.querySelector(".error");
+  const buttons = [...document.querySelectorAll("[data-view]")];
+  const binary = glbBytes("#buggy-glb");
+  const download = document.querySelector("#download");
+  download.href = URL.createObjectURL(new Blob([binary], {type: "model/gltf-binary"}));
+  download.hidden = false;
+
+  const gl = canvas.getContext("webgl2", {antialias: true, alpha: true, premultipliedAlpha: false});
+  try {
+    if (!gl) throw new Error("WebGL 2 unavailable");
+    startViewer();
+  } catch (error) {
+    console.error(error);
+    label.hidden = true;
+    errorMessage.textContent = "This browser could not start the 3D view. You can still download the GLB.";
+    errorMessage.hidden = false;
+  }
+
+  function glbBytes(selector) {
+    const encoded = document.querySelector(selector).textContent.trim();
+    return Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+  }
+
+  function startViewer() {
+    const program = linkProgram(
+      `#version 300 es
+      layout(location=0) in vec3 position;
+      layout(location=1) in vec3 normal;
+      uniform mat4 viewProjection;
+      out vec3 worldPosition;
+      out vec3 worldNormal;
+      void main() {
+        worldPosition = position;
+        worldNormal = normal;
+        gl_Position = viewProjection * vec4(position, 1.0);
+      }`,
+      `#version 300 es
+      precision highp float;
+      in vec3 worldPosition;
+      in vec3 worldNormal;
+      uniform vec3 eye;
+      uniform vec3 baseColor;
+      uniform vec2 finish;
+      uniform bool isFloor;
+      uniform float hazeStrength;
+      uniform bool deck;
+      out vec4 color;
+
+      float softShadow(vec2 point, vec2 center, vec2 size) {
+        vec2 p = (point - center) / size;
+        return exp(-dot(p,p) * 2.3);
+      }
+
+      void main() {
+        if (isFloor) {
+          vec2 p = worldPosition.xz;
+          vec2 edge = abs(fract(p * 2.0 - 0.5) - 0.5) / fwidth(p * 2.0);
+          float grid = 1.0 - min(1.0, min(edge.x, edge.y));
+          float falloff = exp(-dot(p,p) * 0.044);
+          float shadow = softShadow(p, vec2(0.0, 0.0), vec2(1.5, 1.88)) * 0.52;
+          const vec2 wheels[2] = vec2[2](vec2({{FRONT_WHEEL_XZ}}), vec2({{REAR_WHEEL_XZ}}));
+          for (int i = 0; i < 2; ++i) {
+            vec2 nearWheel = vec2(abs(p.x), p.y);
+            shadow = max(shadow, softShadow(nearWheel, wheels[i], vec2(0.32, 0.44)) * 0.85);
+          }
+          vec3 floorColor = (vec3(.245, .282, .306) + grid * .034) * (1.0 - shadow);
+          color = vec4(floorColor, falloff * 0.94);
+          return;
+        }
+        vec3 n = normalize(worldNormal);
+        vec3 v = normalize(eye - worldPosition);
+        vec3 key = normalize(vec3(0.35, 1.0, 0.55));
+        vec3 rim = normalize(vec3(-0.7, 0.42, -1.0));
+        float sky = n.y * .5 + .5;
+        float diffuse = max(dot(n, key), 0.0);
+        float backLight = max(dot(n, rim), 0.0);
+        float gloss = pow(max(dot(n, normalize(key + v)), 0.0), mix(100.0, 7.0, finish.y));
+        float edgeLight = pow(1.0 - max(dot(n, v), 0.0), 3.0) * backLight;
+        vec3 rgb = baseColor * (vec3(.31, .34, .41) + (.36 * sky + 1.08 * diffuse + .21 * backLight));
+        rgb += mix(vec3(.84, .92, 1.0), baseColor, finish.x) * gloss * (.03 + .19 * (1.0 - finish.y));
+        rgb += vec3(.14, .22, .29) * edgeLight * (.08 + finish.x * .38);
+        if (deck) {
+          rgb *= 1.0 - softShadow(worldPosition.xz, vec2(0), vec2(1.10, 1.92)) * .64;
+        }
+        vec3 shaded = pow(max(rgb, vec3(0)), vec3(1.0 / 2.2));
+        if (hazeStrength > 0.0) {
+          float haze = smoothstep(26.0, 420.0, length(eye - worldPosition)) * hazeStrength;
+          shaded = mix(shaded, vec3(.80, .72, .66), haze);
+        }
+        color = vec4(shaded, 1.0);
+      }`
+    );
+    const uniforms = Object.fromEntries(["viewProjection", "eye", "baseColor", "finish", "isFloor", "hazeStrength", "deck"]
+      .map((name) => [name, gl.getUniformLocation(program, name)]));
+    const model = readModel(binary);
+    const track = readModel(glbBytes("#track-glb"));
+    const floor = upload(
+      new Float32Array([-24, -.002, -24, -24, -.002, 24, 24, -.002, 24, 24, -.002, -24]),
+      new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      new Uint16Array([0, 1, 2, 0, 2, 3])
+    );
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(program);
+
+    const presets = {
+      exterior: {yaw: .59, tilt: .32, distance: 5.45, name: "Front three-quarter"},
+      side: {yaw: Math.PI / 2, tilt: .09, distance: 5.55, name: "Side profile"},
+      cockpit: {yaw: 0, tilt: -.065, distance: 1, name: "Driver’s seat"},
+      track: {yaw: -1.46, tilt: .80, distance: 207, name: "Canyon course"},
+      race: {yaw: 0, tilt: .037, distance: 1, name: "Starting grid · Driver’s seat"},
+    };
+    let active = "exterior";
+    let camera = {...presets[active]};
+    let pointer = null;
+
+    function select(mode) {
+      active = mode;
+      camera = {...presets[mode]};
+      label.textContent = camera.name;
+      canvas.parentElement.classList.toggle("course", mode === "track" || mode === "race");
+      for (const button of buttons) {
+        button.setAttribute("aria-pressed", String(button.dataset.view === mode));
+      }
+      render();
+    }
+
+    for (const button of buttons) button.addEventListener("click", () => select(button.dataset.view));
+    document.querySelector("#reset").addEventListener("click", () => select(active));
+
+    function rotate(dx, dy) {
+      const cockpit = active === "cockpit" || active === "race";
+      camera.yaw += dx;
+      camera.tilt = clamp(camera.tilt + dy, cockpit ? -1.0 : active === "track" ? .16 : -.04,
+        cockpit ? .65 : 1.35);
+      if (cockpit) camera.yaw = clamp(camera.yaw, -1.50, 1.50);
+      label.textContent = cockpit || active === "track" ? camera.name : "Free orbit";
+      render();
+    }
+
+    function zoom(delta) {
+      const limits = active === "cockpit" || active === "race" ? [.68, 1.21] :
+        active === "track" ? [35, 240] : [2.25, 11];
+      camera.distance = clamp(camera.distance * Math.exp(delta), ...limits);
+      render();
+    }
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || pointer) return;
+      pointer = {id: event.pointerId, x: event.clientX, y: event.clientY};
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (pointer?.id !== event.pointerId) return;
+      rotate((pointer.x - event.clientX) * .008, (event.clientY - pointer.y) * .007);
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+    });
+    canvas.addEventListener("lostpointercapture", () => { pointer = null; });
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+      zoom(clamp(event.deltaY * units * .001, -.30, .30));
+    }, {passive: false});
+    canvas.addEventListener("keydown", (event) => {
+      const deltas = {ArrowLeft: [-.11, 0], ArrowRight: [.11, 0], ArrowUp: [0, .08], ArrowDown: [0, -.08]};
+      if (event.key in deltas) rotate(...deltas[event.key]);
+      else if (event.key === "+" || event.key === "=") zoom(-.12);
+      else if (event.key === "-") zoom(.12);
+      else return;
+      event.preventDefault();
+    });
+    new ResizeObserver(render).observe(canvas);
+    const requestedView = new URLSearchParams(location.search).get("view");
+    select(Object.hasOwn(presets, requestedView) ? requestedView : "exterior");
+
+    function render() {
+      const ratio = Math.min(devicePixelRatio, 2);
+      const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      gl.viewport(0, 0, width, height);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const aspect = width / height;
+      const {yaw, tilt, distance} = camera;
+      const facing = [Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt)];
+      const cockpit = active === "cockpit" || active === "race";
+      const overview = active === "track";
+      const outdoors = overview || active === "race";
+      const cabin = [0, active === "race" ? 1.185 : 1.235, -.825];
+      const center = overview ? [-1.5, 0, 124] : [0, .64, -.02];
+      const orbitDistance = distance * Math.max(1, (overview ? 1.5 : 1.17) / aspect);
+      const eye = cockpit ? cabin : center.map((value, i) => value + facing[i] * orbitDistance);
+      const target = cockpit ? cabin.map((value, i) => value + facing[i]) : center;
+      const driverFov = active === "race" ? 1.07 + .36 * clamp((aspect - 1.27) / .72, 0, 1) : 1.43;
+      const fieldOfView = cockpit ? Math.min(1.78, driverFov * distance * Math.max(1, 1.14 / aspect)) :
+        overview ? .88 : .66;
+      const matrix = multiply(perspective(fieldOfView, aspect, outdoors ? 1100 : 75), lookAt(eye, target));
+      gl.uniformMatrix4fv(uniforms.viewProjection, false, matrix);
+      gl.uniform3fv(uniforms.eye, eye);
+
+      gl.uniform1f(uniforms.hazeStrength, overview ? .43 : outdoors ? .84 : 0);
+      if (!outdoors) {
+        gl.enable(gl.BLEND);
+        gl.uniform1i(uniforms.isFloor, 1);
+        draw(floor);
+        gl.disable(gl.BLEND);
+        gl.uniform1i(uniforms.isFloor, 0);
+      }
+
+      if (outdoors) drawModel(track);
+      drawModel(model);
+    }
+
+    function drawModel(primitives) {
+      for (const primitive of primitives) {
+        const {material, deck} = primitive;
+        gl.uniform1i(uniforms.deck, deck);
+        gl.uniform3fv(uniforms.baseColor, material.baseColorFactor.slice(0, 3));
+        gl.uniform2f(uniforms.finish, material.metallicFactor, material.roughnessFactor);
+        draw(primitive);
+      }
+    }
+  }
+
+  function readModel(bytes) {
+    const header = new DataView(bytes.buffer);
+    if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2) {
+      throw new Error("Invalid GLB header");
+    }
+    const length = header.getUint32(12, true);
+    const document = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + length)));
+    const bufferOffset = 28 + length;
+
+    function array(index, Type, stride) {
+      const accessor = document.accessors[index];
+      const view = document.bufferViews[accessor.bufferView];
+      return new Type(bytes.buffer, bufferOffset + view.byteOffset, accessor.count * stride);
+    }
+
+    return document.meshes.flatMap((mesh) => mesh.primitives.map(({attributes, indices, material}) => ({
+      ...upload(array(attributes.POSITION, Float32Array, 3),
+        array(attributes.NORMAL, Float32Array, 3), array(indices, Uint16Array, 1)),
+      material: document.materials[material].pbrMetallicRoughness,
+      deck: document.materials[material].name.startsWith("Deck"),
+    })));
+  }
+
+  function upload(positions, normals, indices) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    for (const [location, values] of [positions, normals].entries()) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
+      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 0, 0);
+      gl.enableVertexAttribArray(location);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return {vao, count: indices.length};
+  }
+
+  function draw({vao, count}) {
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function linkProgram(vertex, fragment) {
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    return program;
+  }
+
+  function clamp(value, lower, upper) { return Math.max(lower, Math.min(upper, value)); }
+  function dot(a, b) { return a.reduce((sum, value, i) => sum + value * b[i], 0); }
+  function cross([x, y, z], [u, v, w]) { return [y*w - z*v, z*u - x*w, x*v - y*u]; }
+  function normalized(a) { return a.map((value) => value / Math.hypot(...a)); }
+
+  function lookAt(eye, target) {
+    const z = normalized(eye.map((value, i) => value - target[i]));
+    const x = normalized(cross([0, 1, 0], z));
+    const y = cross(z, x);
+    return [
+      x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+      -dot(x, eye), -dot(y, eye), -dot(z, eye), 1,
+    ];
+  }
+
+  function perspective(fov, aspect, far) {
+    const focal = 1 / Math.tan(fov / 2);
+    const near = .023;
+    return [
+      focal / aspect, 0, 0, 0, 0, focal, 0, 0,
+      0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0,
+    ];
+  }
+
+  function multiply(left, right) {
+    const result = new Float32Array(16);
+    for (let column = 0; column < 4; ++column) {
+      for (let row = 0; row < 4; ++row) {
+        for (let i = 0; i < 4; ++i) {
+          result[column * 4 + row] += left[i * 4 + row] * right[column * 4 + i];
+        }
+      }
+    }
+    return result;
+  }
+</script>
+</html>

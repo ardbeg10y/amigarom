@@ -1,0 +1,13 @@
+/* device.c:
+ *
+ * Handler for ISO-9660 (+ Rock Ridge) + HFS CDROM filing system.
+ * Based on DOSDEV V1.10 (2 Nov 87) by Matthew Dillon.
+ *
+ * ----------------------------------------------------------------------
+ * This code is (C) Copyright 1993,1994 by Frank Munkert.
+ *              (C) Copyright 2002-2026 The AROS Development Team
+ * All rights reserved.
+ * This software may be freely distributed and redistributed for
+ * non-commercial purposes, provided this notice is included.
+ * ----------------------------------------------------------------------
+ */

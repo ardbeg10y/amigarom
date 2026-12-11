@@ -1,0 +1,151 @@
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index 9ff830d5..c712b55d 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -37,7 +37,18 @@ static int wait_status(void)
+     return -1;
+ }
+ 
+-static LONG command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, const UBYTE *cdb, ULONG len, BOOL writing)
++static BOOL reset_controller(void)
++{
++    int i,status;
++    DMAW(0x3e)=0;
++    for(i=0;i<8 && (ASR&0x80);i++) (void)rd(0x17);
++    wr(0,7);wr(0x18,0);
++    status=wait_status();
++    wr(0,7);
++    return status==0 || status==1;
++}
++
++static LONG raw_command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, const UBYTE *cdb, ULONG len, BOOL writing)
+ {
+     int status, i;
+     ULONG address = (ULONG)b->dma;
+@@ -70,9 +81,38 @@ static LONG command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, const UB
+         return status < 0 ? HFERR_SelTimeout : HFERR_Phase;
+     }
+     if (rd(0x0f) != 0) return HFERR_BadStatus;
++    /* A completed SCSI status does not establish that all data arrived. */
++    if (len && (rd(0x12) || rd(0x13) || rd(0x14))) return HFERR_Phase;
+     return 0;
+ }
+ 
++static LONG command(struct NativeSCSIBase *b,struct NativeSCSIUnit *u,const UBYTE *cdb,ULONG len,BOOL writing)
++{
++    UBYTE prefix[18];
++    ULONG attempt;
++    LONG error;
++    if(writing) CopyMem(b->dma,prefix,sizeof(prefix));
++    for(attempt=0;attempt<3;attempt++) {
++        if(writing) CopyMem(prefix,b->dma,sizeof(prefix));
++        error=raw_command(b,u,cdb,len,writing);
++        if(!error) return 0;
++        if(error==HFERR_BadStatus && cdb[0]!=3) {
++            UBYTE sense[12]={3,0,0,0,18};
++            LONG sense_error=raw_command(b,u,sense,18,FALSE);
++            if(!sense_error) {
++                UBYTE key=b->dma[2]&15,asc=b->dma[12],ascq=b->dma[13];
++                bug("[A3000SCSI] sense target %lu LUN %lu key %lu ASC %02lx/%02lx attempt %lu\n",(ULONG)u->target,(ULONG)u->lun,(ULONG)key,(ULONG)asc,(ULONG)ascq,attempt+1);
++                if(key==6 || (key==2 && asc==4 && ascq==1)) continue;
++                return error;
++            }
++        }
++        bug("[A3000SCSI] recover target %lu LUN %lu error %ld\n",(ULONG)u->target,(ULONG)u->lun,error);
++        reset_controller();
++        return error; /* Do not replay writes after uncertain transport errors. */
++    }
++    return HFERR_BadStatus;
++}
++
+ static BOOL is_a3000(void)
+ {
+     struct MemHeader *mh;
+@@ -189,7 +229,12 @@ AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPT
+         io->io_Actual = sizeof(*g); break;
+     }
+     case TD_GETDRIVETYPE: io->io_Actual = DRIVE3_5; break;
+-    case CMD_UPDATE: case CMD_CLEAR: case TD_MOTOR: case TD_CHANGESTATE: case TD_PROTSTATUS: case TD_CHANGENUM: break;
++    case CMD_UPDATE: {
++        UBYTE cdb[12]={0x35}; /* whole medium, IMMED=0 */
++        io->io_Error=command(LIBBASE,u,cdb,0,FALSE);
++        break;
++    }
++    case CMD_CLEAR: case TD_MOTOR: case TD_CHANGESTATE: case TD_PROTSTATUS: case TD_CHANGENUM: break;
+     default: io->io_Error = IOERR_NOCMD;
+     }
+     ReleaseSemaphore(&LIBBASE->lock);
+diff --git a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+index a4e93432..6a800445 100644
+--- a/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
++++ b/arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+@@ -51,6 +51,12 @@ static BOOL controller_present(void)
+ static void reset_controller(void)
+ {
+     ULONG delay;
++    /* Halt DMA before resetting registers; a failed data phase can still
++     * own the bus. Interrupts remain polled throughout recovery. */
++    nw(0x21,0x80);
++    for(delay=0;delay<2000000;delay++) if(nr(0x21)&1) break;
++    nw(0x21,0);
++    (void)nr(0x0c);(void)nr(0x0d);
+     nw(0x21,0x40);
+     for(delay=0;delay<1000;delay++) (void)nr(0x21);
+     nw(0x21,0);
+@@ -62,7 +68,7 @@ static void reset_controller(void)
+     (void)nr(0x0c); (void)nr(0x0d);
+ }
+ 
+-static LONG command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb_len,ULONG len,BOOL writing)
++static LONG raw_command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb_len,ULONG len,BOOL writing)
+ {
+     struct NCRDMA *d=b->dma;
+     ULONG *s=d->script, n=0, status_index, budget;
+@@ -114,6 +120,33 @@ static LONG command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb_len
+     return HFERR_SelTimeout;
+ }
+ 
++static LONG command(LIBBASETYPEPTR b,UBYTE target,const UBYTE *cdb,ULONG cdb_len,ULONG len,BOOL writing)
++{
++    UBYTE prefix[18];
++    ULONG attempt;
++    LONG error;
++    if(writing) CopyMem(b->dma->data,prefix,sizeof(prefix));
++    for(attempt=0;attempt<3;attempt++) {
++        if(writing) CopyMem(prefix,b->dma->data,sizeof(prefix));
++        error=raw_command(b,target,cdb,cdb_len,len,writing);
++        if(!error) return 0;
++        if(error==HFERR_BadStatus && cdb[0]!=3) {
++            UBYTE sense[6]={3,0,0,0,18};
++            LONG sense_error=raw_command(b,target,sense,6,18,FALSE);
++            if(!sense_error) {
++                UBYTE key=b->dma->data[2]&15,asc=b->dma->data[12],ascq=b->dma->data[13];
++                bug("[A4000TSCSI] sense target %lu key %lu ASC %02lx/%02lx attempt %lu\n",(ULONG)target,(ULONG)key,(ULONG)asc,(ULONG)ascq,attempt+1);
++                if(key==6 || (key==2 && asc==4 && ascq==1)) continue;
++                return error;
++            }
++        }
++        bug("[A4000TSCSI] recover target %lu error %ld\n",(ULONG)target,error);
++        reset_controller();
++        return error;
++    }
++    return HFERR_BadStatus;
++}
++
+ static int init(LIBBASETYPEPTR b)
+ {
+     struct ExpansionBase *ExpansionBase;
+@@ -203,7 +236,12 @@ AROS_LH1(void,BeginIO,AROS_LHA(struct IORequest *,request,A1),LIBBASETYPEPTR,LIB
+         io->io_Actual=sizeof(*g);break;
+     }
+     case TD_GETDRIVETYPE:io->io_Actual=DRIVE3_5;break;
+-    case CMD_UPDATE:case CMD_CLEAR:case TD_MOTOR:case TD_CHANGESTATE:case TD_PROTSTATUS:case TD_CHANGENUM:break;
++    case CMD_UPDATE: {
++        UBYTE cdb[10]={0x35};
++        io->io_Error=command(LIBBASE,u->target,cdb,10,0,FALSE);
++        break;
++    }
++    case CMD_CLEAR:case TD_MOTOR:case TD_CHANGESTATE:case TD_PROTSTATUS:case TD_CHANGENUM:break;
+     default:io->io_Error=IOERR_NOCMD;
+     }
+     ReleaseSemaphore(&LIBBASE->lock);

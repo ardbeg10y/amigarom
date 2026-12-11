@@ -1,0 +1,235 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd.c b/arch/m68k-amiga/devs/cd/cd.c
+index a6a14d57..02d4e575 100644
+--- a/arch/m68k-amiga/devs/cd/cd.c
++++ b/arch/m68k-amiga/devs/cd/cd.c
+@@ -30,6 +30,50 @@ struct cdUnit {
+ 
+ static BOOL cdRegisterVolume(struct cdUnit *unit, const struct DosEnvec *de);
+ 
++struct cdChangeClient {
++    struct MinNode node;
++    struct IOStdReq *io;
++    struct Interrupt *interrupt;
++};
++LONG cdChangeIO(struct MinList *list, struct IOStdReq *io)
++{
++    struct cdChangeClient *client;
++    if (io->io_Command == CD_ADDCHANGEINT) {
++        if (io->io_Length != sizeof(struct Interrupt)) return CDERR_BADLENGTH;
++        if (!io->io_Data || !((struct Interrupt *)io->io_Data)->is_Code) return CDERR_BADADDRESS;
++        client = AllocVec(sizeof(*client), MEMF_PUBLIC);
++        if (!client) return CDERR_NoMem;
++        client->io = io; client->interrupt = io->io_Data;
++        AddTail((struct List *)list, (struct Node *)client);
++        return CDIO_PENDING;
++    }
++    ForeachNode(list, client) {
++        if (client->io == io || client->interrupt == io->io_Data) {
++            struct IOStdReq *old = client->io;
++            Remove((struct Node *)client); FreeVec(client);
++            if (old != io) { old->io_Error = 0; ReplyMsg(&old->io_Message); }
++            return 0;
++        }
++    }
++    return CDERR_NOCMD;
++}
++VOID cdMediaChanged(struct MinList *list)
++{
++    struct cdChangeClient *client;
++    ForeachNode(list, client) Cause(client->interrupt);
++}
++struct IOStdReq *cdChangeService(struct MinList *list)
++{
++    struct cdChangeClient *client;
++    ForeachNode(list, client) if (client->io->io_Flags & IOF_ABORT) {
++        struct IOStdReq *io = client->io;
++        Remove((struct Node *)client); FreeVec(client);
++        io->io_Error = CDERR_ABORTED;
++        return io;
++    }
++    return NULL;
++}
++
+ /* Each cd.device unit has a task which dispatches requests and services
+  * backend hardware completions. */
+ static VOID cdTask(IPTR unit)
+diff --git a/arch/m68k-amiga/devs/cd/cd32.c b/arch/m68k-amiga/devs/cd/cd32.c
+index 3dec8e8c..82d31ff7 100644
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <aros/debug.h>
++#include <string.h>
+ 
+ #include <aros/symbolsets.h>
+ 
+@@ -123,6 +124,7 @@ struct CD32Unit {
+     LONG cu_PlayError;
+     BOOL cu_PlayDone;
+     struct MinList cu_FrameInts;
++    struct MinList cu_ChangeInts;
+ };
+ 
+ static const UBYTE CD32_ResponseLength[16] = {
+@@ -412,6 +414,8 @@ static BOOL CD32_HandleUnsolicited(struct CD32Unit *cu, UBYTE RxHead)
+     switch (cu->cu_Misc->Response[RxHead]) {
+     case CHCD_MEDIA:
+         cu->cu_ReadEnd = 0;
++        writel(readl(AKIKO_CDFLAG) & ~AKIKO_CDFLAG_ENABLE, AKIKO_CDFLAG);
++        memset(cu->cu_CDTOC, 0, sizeof(cu->cu_CDTOC));
+         RxHead++;
+         if (cu->cu_Misc->Response[RxHead] == 0x83) {
+             if (!cu->cu_MediaPresent)
+@@ -427,6 +431,7 @@ static BOOL CD32_HandleUnsolicited(struct CD32Unit *cu, UBYTE RxHead)
+             cu->cu_MediaKnown = TRUE;
+             cu->cu_MediaPresent = FALSE;
+         }
++        cdMediaChanged(&cu->cu_ChangeInts);
+         return TRUE;
+ 
+     case CHCD_SUBQ:
+@@ -686,6 +691,8 @@ static struct IOStdReq *CD32_Service(APTR priv)
+     struct CD32FrameInt *frame;
+ 
+     CD32_DrainAsyncResponse(cu);
++    io = cdChangeService(&cu->cu_ChangeInts);
++    if (io) return io;
+ 
+     ForeachNode(&cu->cu_FrameInts, frame) {
+         if (frame->io->io_Flags & IOF_ABORT) {
+@@ -868,6 +875,7 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
+             CD32_IntDisable(cu, AKIKO_CDINT_PBX);
+             pending = (UWORD)~readw(AKIKO_CDPBX);
+             if (pending == 0) {
++                bug("[CD32] sector DMA timed out at %lu\n", cu->cu_ReadNext);
+                 err = CDERR_NotSpecified;
+                 goto failed;
+             }
+@@ -905,6 +913,7 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
+     return 0;
+ 
+ failed:
++    bug("[CD32] data read failed: sector %lu error %ld\n", cu->cu_ReadNext, err);
+     CD32_PauseDrive(cu);
+     CD32_Led(cu, FALSE);
+     cu->cu_ReadEnd = 0;
+@@ -1281,6 +1290,8 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
+         cu->cu_ReadEnd = 0;
+ 
+     switch (io->io_Command) {
++    case CD_ADDCHANGEINT: case CD_REMCHANGEINT:
++        return cdChangeIO(&cu->cu_ChangeInts, io);
+     case CD_ADDFRAMEINT:
+         {
+             struct CD32FrameInt *frame;
+@@ -1738,6 +1749,7 @@ static int CD32_InitLib(LIBBASETYPE *cb)
+     if (priv) {
+         priv->cu_CDBase = cb;
+         NEWLIST(&priv->cu_FrameInts);
++        NEWLIST(&priv->cu_ChangeInts);
+         priv->cu_Misc = LibAllocAligned(sizeof(struct CD32Misc),
+             MEMF_24BITDMA | MEMF_CLEAR, 1024);
+         if (priv->cu_Misc) {
+diff --git a/arch/m68k-amiga/devs/cd/cd_intern.h b/arch/m68k-amiga/devs/cd/cd_intern.h
+index b736aef9..c8018f5f 100644
+--- a/arch/m68k-amiga/devs/cd/cd_intern.h
++++ b/arch/m68k-amiga/devs/cd/cd_intern.h
+@@ -46,6 +46,9 @@ struct cdUnitOps {
+ 
+ LONG cdAddUnit(LIBBASETYPE *cb, const struct cdUnitOps *ops, APTR priv, const struct DosEnvec *de);
+ VOID cdDelayMS(LIBBASETYPE *cb, ULONG timeout_ms);
++LONG cdChangeIO(struct MinList *list, struct IOStdReq *io);
++VOID cdMediaChanged(struct MinList *list);
++struct IOStdReq *cdChangeService(struct MinList *list);
+ 
+ #define IOF_ABORT       (1 << 7)
+ 
+diff --git a/arch/m68k-amiga/devs/cd/cdtv.c b/arch/m68k-amiga/devs/cd/cdtv.c
+index 96cf4c82..9fee3bf8 100644
+--- a/arch/m68k-amiga/devs/cd/cdtv.c
++++ b/arch/m68k-amiga/devs/cd/cdtv.c
+@@ -28,6 +28,7 @@ struct CDTVUnit {
+     ULONG changes;
+     BOOL known, present, playing, paused, toc_valid, play_started;
+     union CDTOC toc[100];
++    struct MinList change_clients;
+ };
+ #define REG(u, off) ((u)->regs[(off)])
+ 
+@@ -78,7 +79,8 @@ static BOOL refresh(struct CDTVUnit *u)
+     BOOL present;
+     if (!cmd(u, &status, 1, &response)) return FALSE;
+     present = (response & 0x40) != 0;
+-    if (u->known && present != u->present) u->changes++;
++    BOOL changed = u->known && present != u->present;
++    if (changed) u->changes++;
+     if (!u->known || present != u->present) {
+         u->toc_valid = FALSE; u->blocks = 0;
+         memset(u->toc, 0, sizeof(u->toc));
+@@ -86,6 +88,7 @@ static BOOL refresh(struct CDTVUnit *u)
+     u->known = TRUE; u->present = present;
+     u->playing = present && (response & 4);
+     if (!u->playing) u->paused = FALSE;
++    if (changed) cdMediaChanged(&u->change_clients);
+     return TRUE;
+ }
+ static BOOL read_toc(struct CDTVUnit *u)
+@@ -186,6 +189,8 @@ static LONG do_io(struct IOStdReq *io, APTR data)
+     struct CDTVUnit *u = data;
+     io->io_Actual = 0;
+     switch (io->io_Command) {
++    case CD_ADDCHANGEINT: case CD_REMCHANGEINT:
++        return cdChangeIO(&u->change_clients, io);
+     case CMD_READ: {
+         ULONG offset = io->io_Offset, remaining = io->io_Length;
+         UBYTE *destination = io->io_Data;
+@@ -300,6 +305,9 @@ static struct IOStdReq *service(APTR data)
+ {
+     struct CDTVUnit *u = data;
+     struct IOStdReq *io = u->play;
++    struct IOStdReq *change = cdChangeService(&u->change_clients);
++    if (change) return change;
++    if (u->ready) refresh(u);
+     if (!io) return NULL;
+     if (io->io_Flags & IOF_ABORT) {
+         stop_audio(u); io->io_Error = CDERR_ABORTED;
+@@ -343,6 +351,7 @@ static int init_backend(LIBBASETYPE *base)
+     u = AllocVec(sizeof(*u), MEMF_PUBLIC | MEMF_CLEAR);
+     if (!u) return FALSE;
+     u->base = base; u->regs = config->cd_BoardAddr;
++    NEWLIST(&u->change_clients);
+     u->dma = AllocMem(2048, MEMF_CHIP | MEMF_CLEAR);
+     if (!u->dma) { FreeVec(u); return FALSE; }
+     u->interrupt.is_Node.ln_Type = NT_INTERRUPT;
+diff --git a/rom/filesys/cdfs/bcache.c b/rom/filesys/cdfs/bcache.c
+index 83361ebb..ba450e34 100644
+--- a/rom/filesys/cdfs/bcache.c
++++ b/rom/filesys/cdfs/bcache.c
+@@ -360,7 +360,7 @@ LONG BCache_Invalidate(struct BCache *bcache)
+         return ERROR_NO_DISK;
+ 
+     /* We have a disk - mark it as 'present' for this cache */
+-    bp->bp_ChangeIdx = bp->bp_ChangeNum;
++    bp->bp_ChangeNum = bp->bp_ChangeIdx;
+ 
+     /* Stir the RNG */
+     for (i = 0; i < (bp->bp_ChangeNum & 0xf); i++)
+diff --git a/rom/filesys/cdfs/cdfs.c b/rom/filesys/cdfs/cdfs.c
+index 7e93fec0..b553747d 100644
+--- a/rom/filesys/cdfs/cdfs.c
++++ b/rom/filesys/cdfs/cdfs.c
+@@ -194,10 +194,9 @@ static struct CDFSVolume *CDFS_DevicePresent(struct CDFS *cdfs, struct CDFSDevic
+     } else
+         *res = DOSTRUE;
+ 
+-    if (*res != DOSTRUE) {
++    if (*res != DOSTRUE && dev->cd_Volume) {
+         D(bug("%s: Disk change detected, unmounting volume\n", __func__));
+-        if (dev->cd_Volume)
+-            CDFS_DeviceUnmount(cdfs, dev);
++        CDFS_DeviceUnmount(cdfs, dev);
+         if (*res2 == RETURN_WARN) {
+             BCache_Invalidate(dev->cd_BCache);
+             *res2 = CDFS_DeviceMount(cdfs, dev);

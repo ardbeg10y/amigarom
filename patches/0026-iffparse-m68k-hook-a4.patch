@@ -1,0 +1,16 @@
+diff --git a/workbench/libs/iffparse/mmakefile.src b/workbench/libs/iffparse/mmakefile.src
+index f90bc04e..fa0c1c34 100644
+--- a/workbench/libs/iffparse/mmakefile.src
++++ b/workbench/libs/iffparse/mmakefile.src
+@@ -3,6 +3,11 @@ include $(SRCDIR)/config/aros.cfg
+ 
+ USER_LDFLAGS := -static
+ 
++ifeq ($(CPU)-$(ARCH),m68k-amiga)
++# Classic stream hooks can use the caller's A4 small-data base.
++USER_CFLAGS += -ffixed-a4
++endif
++
+ FILES :=    basicfuncs bufferingfuncs clipboardfuncs collectionhooks \
+ 	    prophooks stophook dosstreamhandler
+ 

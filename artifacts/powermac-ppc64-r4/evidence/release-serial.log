@@ -1,0 +1,36 @@
+s>> et_property: NULL phandle
+
+>> =============================================================
+>> OpenBIOS 1.1 [Sep 24 2024 19:56]
+>> Configuration device id QEMU version 1 machine id 3
+>> CPUs: 1
+>> Memory: 1024M
+>> UUID: 00000000-0000-0000-0000-000000000000
+>> CPU type PowerPC,970FX
+milliseconds isn't unique.
+>> [ppc] Kernel already loaded (0x01000000 + 0x00660230) (initrd 0x00000000 + 0x00000000)
+>> [ppc] Kernel command line: econsole nofbcon nogfx netdebug=off
+>> switching to new context:
+[KRN] Running in real mode, MSR=8000000000002000
+[KRN] Exception vectors installed, MSR=8000000000002000
+[exec] AROS for Power Mac G5, 64-bit - The AROS Research OS
+[exec] Create memory header @0000000004000000 - 000000000fffffff
+[exec] Prepare exec base in 0000000004000000
+[exec] ExecBase at 00000000040007a0
+[exec] InitCode(RTF_SINGLETASK)
+[KRN] Entered Kernel_Init()
+[KRN] Kernel_Init done, staying in supervisor mode
+[exec] InitCode(RTF_COLDSTART)
+[Vesa] HwInit: No Vesa information from the bootloader. Failing
+[NVidia] Initialization
+[NVidia] Disabled on the kernel command line
+[SATA] k2sata.device registered: 0 controller ports, read-only
+[BootFiles] 6 files copied to RAM:, 0 failed
+Copyright © 1995-2026, The AROS Development Team.
+Licensed under the AROS Public License.
+Version Git 31b5be97e3 (https://github.com/kaffeine1/kaffeine.git)
+built on 2026-11-17.
+1> RAM:C/Assign LIBS: RAM:Libs
+1> RAM:C/SCSIPrefs
+Usage: SCSIPrefs check|recover FILE
+1> qemu-system-ppc64: terminating on signal 15 from pid 1780611 (python3)

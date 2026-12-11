@@ -1,0 +1,714 @@
+{
+  "source_revision": "656d2825b63dce8e3acca5e139197864169dc209",
+  "patches_applied": [],
+  "cdvdfs_excluded": true,
+  "notices": {
+    "AROS-LICENSE.txt": {
+      "present": true,
+      "bytes": 24679,
+      "sha256": "825705f4b1240cf5b88f44ac745dc9d9ebaa71ac087e53bbd69a1c3064ceb9c8"
+    },
+    "CDFS-NOTICE.txt": {
+      "present": true,
+      "bytes": 1579,
+      "sha256": "80c75a69dec0b6fd858bdb8459cb25474cde33afb2ad2aa6e76f7c47cc69bbd2"
+    },
+    "NCR-NOTICE.txt": {
+      "present": true,
+      "bytes": 466,
+      "sha256": "2935d8acfeff0b726e8279180e834cdc5beeb5e9629afbf31d6f348a03b211d2"
+    }
+  },
+  "resident_count": 70,
+  "residents": [
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "exec.library",
+      "idstring": "",
+      "version": 51,
+      "priority": 120
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "aros.library",
+      "idstring": "",
+      "version": 41,
+      "priority": 101
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "dos.library",
+      "idstring": "",
+      "version": 50,
+      "priority": -120
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "utility.library",
+      "idstring": "",
+      "version": 50,
+      "priority": 103
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "oop.library",
+      "idstring": "",
+      "version": 43,
+      "priority": 94
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "expansion.library",
+      "idstring": "",
+      "version": 41,
+      "priority": 110
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "partition.library",
+      "idstring": "",
+      "version": 4,
+      "priority": 40
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "debug.library",
+      "idstring": "",
+      "version": 2,
+      "priority": 105
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "keymap.library",
+      "idstring": "",
+      "version": 41,
+      "priority": 40
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "mathieeesingbas.library",
+      "idstring": "",
+      "version": 40,
+      "priority": 0
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "timer.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 50
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "input.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 30
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "keyboard.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 44
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "console.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 4
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "trackdisk.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 35
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "gameport.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 44
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "con-handler",
+      "idstring": "",
+      "version": 41,
+      "priority": -124
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "afs-handler",
+      "idstring": "",
+      "version": 41,
+      "priority": -1
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "ram-handler",
+      "idstring": "",
+      "version": 1,
+      "priority": -125
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "amigakbd.hidd",
+      "idstring": "",
+      "version": 1,
+      "priority": 40
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "amigamouse.hidd",
+      "idstring": "",
+      "version": 1,
+      "priority": 40
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "amigavideo.hidd",
+      "idstring": "",
+      "version": 45,
+      "priority": 9
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "ata_gayle.hidd",
+      "idstring": "",
+      "version": 1,
+      "priority": 3
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "gfx.hidd",
+      "idstring": "",
+      "version": 45,
+      "priority": 66
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "hiddclass.hidd",
+      "idstring": "",
+      "version": 1,
+      "priority": 92
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "inputclass.hidd",
+      "idstring": "",
+      "version": 50,
+      "priority": 45
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "keyboard.hidd",
+      "idstring": "",
+      "version": 2,
+      "priority": 45
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "mouse.hidd",
+      "idstring": "",
+      "version": 2,
+      "priority": 45
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "kernel.resource",
+      "idstring": "",
+      "version": 4,
+      "priority": 127
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "processor.resource",
+      "idstring": "",
+      "version": 2,
+      "priority": 99
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "task.resource",
+      "idstring": "",
+      "version": 1,
+      "priority": 100
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "lddemon.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": -123
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "dosboot.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": -50
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "cia.resource",
+      "idstring": "",
+      "version": 0,
+      "priority": 80
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "FileSystem.resource",
+      "idstring": "",
+      "version": 1,
+      "priority": 80
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "shell.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": -123
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "card.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 48
+    },
+    {
+      "bank": "aros-amiga-m68k-rom.bin",
+      "name": "bootloader.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 100
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "graphics.library",
+      "idstring": "",
+      "version": 45,
+      "priority": 65
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "layers.library",
+      "idstring": "",
+      "version": 50,
+      "priority": 64
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "intuition.library",
+      "idstring": "",
+      "version": 50,
+      "priority": 15
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "gadtools.library",
+      "idstring": "",
+      "version": 41,
+      "priority": 0
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "icon.library",
+      "idstring": "",
+      "version": 44,
+      "priority": -122
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "workbench.library",
+      "idstring": "",
+      "version": 45,
+      "priority": -120
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "freeanim.library",
+      "idstring": "",
+      "version": 41,
+      "priority": 0
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "nonvolatile.library",
+      "idstring": "",
+      "version": 41,
+      "priority": -126
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "nvdisk.library",
+      "idstring": "",
+      "version": 42,
+      "priority": -126
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "mathffp.library",
+      "idstring": "",
+      "version": 41,
+      "priority": -120
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "setpatch.library",
+      "idstring": "",
+      "version": 41,
+      "priority": -126
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "lowlevel.library",
+      "idstring": "",
+      "version": 40,
+      "priority": 0
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "cd.device",
+      "idstring": "",
+      "version": 40,
+      "priority": 5
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "cd32mpeg.device",
+      "idstring": "",
+      "version": 40,
+      "priority": 4
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "ata.device",
+      "idstring": "",
+      "version": 43,
+      "priority": 4
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "ramdrive.device",
+      "idstring": "",
+      "version": 41,
+      "priority": 0
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "audio.device",
+      "idstring": "",
+      "version": 41,
+      "priority": -120
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "scsi_a3000.device",
+      "idstring": "",
+      "version": 1,
+      "priority": 4
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "scsi_a4000t.device",
+      "idstring": "",
+      "version": 1,
+      "priority": 4
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "cdfs-handler",
+      "idstring": "",
+      "version": 40,
+      "priority": -1
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "bus.hidd",
+      "idstring": "",
+      "version": 50,
+      "priority": 90
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "storage.hidd",
+      "idstring": "",
+      "version": 50,
+      "priority": 89
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "system.hidd",
+      "idstring": "",
+      "version": 50,
+      "priority": 91
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "p96gfx.hidd",
+      "idstring": "",
+      "version": 45,
+      "priority": -10
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "battclock.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 70
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "battmem.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 69
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "potgo.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 100
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "misc.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 45
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "shellcommands.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": -123
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "workbook.resource",
+      "idstring": "",
+      "version": 44,
+      "priority": -123
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "workbench.task",
+      "idstring": "",
+      "version": 40,
+      "priority": -123
+    },
+    {
+      "bank": "aros-amiga-m68k-ext.bin",
+      "name": "disk.resource",
+      "idstring": "",
+      "version": 41,
+      "priority": 39
+    }
+  ],
+  "linked_objects_count": 194,
+  "linked_objects": [
+    "libarossupport.a",
+    "createbstr.o",
+    "dos_library.ko",
+    "createseglist.o",
+    "cdfs_handler.ko",
+    "deinitrastport.o",
+    "intuition_library.ko",
+    "kprintf.o",
+    "lowlevel_library.ko",
+    "rkprintf.o",
+    "exec_library.ko",
+    "libfindtagitem.o",
+    "utility_library.ko",
+    "libgettagdata.o",
+    "mmu.o",
+    "libnexttagitem.o",
+    "readlong.o",
+    "icon_library.ko",
+    "readstruct.o",
+    "readword.o",
+    "vkprintf.o",
+    "writelong.o",
+    "writestruct.o",
+    "writeword.o",
+    "_vkprintf.o",
+    "freestruct.o",
+    "readbyte.o",
+    "readdouble.o",
+    "readfloat.o",
+    "readstring.o",
+    "writebyte.o",
+    "writedouble.o",
+    "writefloat.o",
+    "writestring.o",
+    "libamiga.a",
+    "andrectrect.o",
+    "layers_library.ko",
+    "callhook.o",
+    "coercemethod.o",
+    "gadtools_library.ko",
+    "createport.o",
+    "workbook_resource.ko",
+    "domethod.o",
+    "dosupermethod.o",
+    "getdatastreamfromformat.o",
+    "shellcommands_resource.ko",
+    "hookentry.o",
+    "liballocaligned.o",
+    "cd_device.ko",
+    "newlist.o",
+    "sprintf.o",
+    "strdup.o",
+    "timedelay.o",
+    "libautoinit.a",
+    "functions.o",
+    "classes.o",
+    "ata_device.ko",
+    "libraries_nolibs.o",
+    "libraries.o",
+    "graphics_library.ko",
+    "__showerror.o",
+    "liblibinit.a",
+    "libinit.o",
+    "libstdc.static.a",
+    "__ctype.o",
+    "con_handler.ko",
+    "__vcformat.o",
+    "kernel_resource.ko",
+    "abs.o",
+    "atoi.o",
+    "dosboot_resource.ko",
+    "atol.o",
+    "memcmp.o",
+    "memmove.o",
+    "qsort.o",
+    "debug_library.ko",
+    "snprintf.o",
+    "stpblk.o",
+    "bootloader_resource.ko",
+    "strcasecmp.o",
+    "strcat.o",
+    "strchr.o",
+    "strlcat.o",
+    "strlcpy.o",
+    "strnlen.o",
+    "strncasecmp.o",
+    "strncat.o",
+    "strncpy.o",
+    "strncmp.o",
+    "strpbrk.o",
+    "strrchr.o",
+    "strstr.o",
+    "strtol.o",
+    "strtoul.o",
+    "vsnprintf.o",
+    "vsprintf.o",
+    "libgcc.a",
+    "_mulsi3.o",
+    "_udivsi3.o",
+    "_divsi3.o",
+    "_umodsi3.o",
+    "_modsi3.o",
+    "_muldi3.o",
+    "_lshrdi3.o",
+    "_clzsi2.o",
+    "_clz.o",
+    "ext_entry.o",
+    "workbench_library.ko",
+    "freeanim_library.ko",
+    "nonvolatile_library.ko",
+    "nvdisk_library.ko",
+    "mathffp_library.ko",
+    "setpatch_library.ko",
+    "cd32mpeg_device.ko",
+    "ramdrive_device.ko",
+    "audio_device.ko",
+    "scsi_a3000_device.ko",
+    "scsi_a4000t_device.ko",
+    "bus_hidd.ko",
+    "storage_hidd.ko",
+    "system_hidd.ko",
+    "p96gfx_hidd.ko",
+    "battclock_resource.ko",
+    "battmem_resource.ko",
+    "potgo_resource.ko",
+    "misc_resource.ko",
+    "wbtag_resource.ko",
+    "disk_resource.ko",
+    "alert_hook.ko",
+    "start.o",
+    "debug.o",
+    "aros_library.ko",
+    "oop_library.ko",
+    "expansion_library.ko",
+    "partition_library.ko",
+    "keymap_library.ko",
+    "timer_device.ko",
+    "input_device.ko",
+    "keyboard_device.ko",
+    "console_device.ko",
+    "trackdisk_device.ko",
+    "gameport_device.ko",
+    "afs_handler.ko",
+    "ram_handler.ko",
+    "amigakbd_hidd.ko",
+    "amigamouse_hidd.ko",
+    "amigavideo_hidd.ko",
+    "ata_gayle_hidd.ko",
+    "gfx_hidd.ko",
+    "hiddclass_hidd.ko",
+    "inputclass_hidd.ko",
+    "keyboard_hidd.ko",
+    "mouse_hidd.ko",
+    "processor_resource.ko",
+    "task_resource.ko",
+    "lddemon_resource.ko",
+    "cia_resource.ko",
+    "FileSystem_resource.ko",
+    "shell_resource.ko",
+    "card_resource.ko",
+    "diag_hook.ko",
+    "romboot_hook.ko",
+    "mathieeesingbas_library.ko",
+    "*libamiga.a:andrectrect.o",
+    "*libamiga.a:coercemethod.o",
+    "*libamiga.a:createport.o",
+    "*libamiga.a:domethod.o",
+    "*libamiga.a:dosupermethod.o",
+    "*libamiga.a:hookentry.o",
+    "*libamiga.a:liballocaligned.o",
+    "*libamiga.a:sprintf.o",
+    "*libamiga.a:timedelay.o",
+    "*libarossupport.a:deinitrastport.o",
+    "*libarossupport.a:freestruct.o",
+    "*libarossupport.a:readbyte.o",
+    "*libarossupport.a:readdouble.o",
+    "*libarossupport.a:readfloat.o",
+    "*libarossupport.a:readlong.o",
+    "*libarossupport.a:readstring.o",
+    "*libarossupport.a:readstruct.o",
+    "*libarossupport.a:readword.o",
+    "*libarossupport.a:rkprintf.o",
+    "*libstdc.static.a:abs.o",
+    "*libstdc.static.a:atol.o",
+    "*libstdc.static.a:strlcat.o",
+    "*libstdc.static.a:strlcpy.o",
+    "*libstdc.static.a:strncat.o",
+    "rom_entry.o",
+    "rom_init.o",
+    "cpu_detect.o",
+    "superstack_swap.o",
+    "early.o",
+    "divdi3.o",
+    "libloadseg.a"
+  ],
+  "cdfs_sources": [],
+  "ncr_sources": []
+}

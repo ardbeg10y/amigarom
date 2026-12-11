@@ -1,0 +1,124 @@
+diff --git a/workbench/libs/asl/allocaslrequest.c b/workbench/libs/asl/allocaslrequest.c
+index 13816178..43cd22f4 100644
+--- a/workbench/libs/asl/allocaslrequest.c
++++ b/workbench/libs/asl/allocaslrequest.c
+@@ -12,6 +12,7 @@
+ #include <exec/memory.h>
+ #include <dos/dos.h>
+ #include "asl_intern.h"
++#include "filereqhooks.h"
+ 
+ /*****************************************************************************
+ 
+@@ -96,6 +97,21 @@
+ 
+             if (!intreq->ir_MemPoolPuddle || intreq->ir_MemPool)
+             {
++#if defined(__mc68000__)
++                if (reqType == ASL_FileRequest)
++                {
++                    struct FileRequester *file = req;
++                    struct IntFileReq *internal = (struct IntFileReq *)intreq;
++
++                    /* Legacy clients fill these strings before AslRequest(). */
++                    file->fr_Drawer = CloneFileReqString("", MAX_PATH_LEN, intreq->ir_MemPool, ASLB(AslBase));
++                    file->fr_File = CloneFileReqString("", MAX_FILE_LEN, intreq->ir_MemPool, ASLB(AslBase));
++                    if (!file->fr_Drawer || !file->fr_File)
++                        goto delete_pool;
++                    internal->ifr_Drawer = file->fr_Drawer;
++                    internal->ifr_File = file->fr_File;
++                }
++#endif
+                 if (tagList) /* If no taglist is supplied, we use default values */
+                 {
+                     struct ParseTagArgs pta;
+@@ -129,6 +145,9 @@
+ 
+                 }
+ 
++#if defined(__mc68000__)
++delete_pool:
++#endif
+                 if (intreq->ir_MemPool) DeletePool(intreq->ir_MemPool);
+ 
+             } /* if no mempool needed or mempool creation ok */
+diff --git a/workbench/libs/asl/filereqhooks.c b/workbench/libs/asl/filereqhooks.c
+index 23601169..62865dfc 100644
+--- a/workbench/libs/asl/filereqhooks.c
++++ b/workbench/libs/asl/filereqhooks.c
+@@ -232,6 +232,24 @@ AROS_UFH3(IPTR, ASLFRRenderHook,
+ 
+ /*****************************************************************************************/
+ 
++char *CloneFileReqString(const char *name, size_t capacity, APTR pool,
++                        struct AslBase_intern *AslBase)
++{
++    size_t length = strlen(name) + 1;
++    char *copy;
++
++#if defined(__mc68000__)
++    if (capacity < length)
++        capacity = length;
++#else
++    capacity = length;
++#endif
++    copy = MyAllocVecPooled(pool, capacity, AslBase);
++    if (copy)
++        CopyMem(name, copy, length);
++    return copy;
++}
++
+ AROS_UFH3(VOID, FRTagHook,
+     AROS_UFHA(struct Hook *,            hook,           A0),
+     AROS_UFHA(struct ParseTagArgs *,    pta,            A2),
+@@ -265,7 +283,7 @@ AROS_UFH3(VOID, FRTagHook,
+             case ASLFR_InitialDrawer:
+             /* case ASL_Dir:  Obsolete */
+                 new = (STRPTR) (tidata ? tidata : (IPTR) "");
+-                new = VecPooledCloneString(new, NULL, GetIR(ifreq)->ir_MemPool, AslBase);
++                new = CloneFileReqString(new, MAX_PATH_LEN, GetIR(ifreq)->ir_MemPool, AslBase);
+                 if (new)
+                 {
+                     MyFreeVecPooled(req->fr_Drawer, AslBase);
+@@ -276,7 +294,7 @@ AROS_UFH3(VOID, FRTagHook,
+             case ASLFR_InitialFile:
+             /* case ASL_File:  Obsolete */
+                 new = (STRPTR) (tidata ? tidata : (IPTR) "");
+-                new = VecPooledCloneString(new, NULL, GetIR(ifreq)->ir_MemPool, AslBase);
++                new = CloneFileReqString(new, MAX_FILE_LEN, GetIR(ifreq)->ir_MemPool, AslBase);
+                 if (new)
+                 {
+                     MyFreeVecPooled(req->fr_File, AslBase);
+@@ -1772,7 +1790,7 @@ STATIC ULONG FRGetSelectedFiles(struct LayoutData *ld, struct AslBase_intern *As
+     /* Save drawer string gadget text in fr_Drawer */
+ 
+     GetAttr(STRINGA_TextVal, udata->PathGad, (IPTR *)&name);
+-    if (!(req->fr_Drawer = VecPooledCloneString(name, NULL, intreq->ir_MemPool, AslBase))) goto bye;
++    if (!(req->fr_Drawer = CloneFileReqString(name, MAX_PATH_LEN, intreq->ir_MemPool, AslBase))) goto bye;
+     D(bug("FRGetSelectedFiles: fr_Drawer 0x%lx <%s>\n",req->fr_Drawer,req->fr_Drawer));
+     ifreq->ifr_Drawer = req->fr_Drawer;
+ 
+@@ -1783,7 +1801,7 @@ STATIC ULONG FRGetSelectedFiles(struct LayoutData *ld, struct AslBase_intern *As
+     else
+         GetAttr(STRINGA_TextVal, udata->FileGad, (IPTR *)&name);
+ 
+-    if (!(req->fr_File = VecPooledCloneString(name, NULL, intreq->ir_MemPool, AslBase)))
++    if (!(req->fr_File = CloneFileReqString(name, MAX_FILE_LEN, intreq->ir_MemPool, AslBase)))
+         goto bye;
+ 
+     D(bug("FRGetSelectedFiles: fr_File 0x%lx <%s>\n",req->fr_File,req->fr_File));
+diff --git a/workbench/libs/asl/filereqhooks.h b/workbench/libs/asl/filereqhooks.h
+index ef2dba85..433fde3c 100644
+--- a/workbench/libs/asl/filereqhooks.h
++++ b/workbench/libs/asl/filereqhooks.h
+@@ -38,6 +38,10 @@
+ #define MAX_PATH_LEN 1025
+ #define MAX_FILE_LEN 257
+ 
++/* Keep file and drawer results writable for classic ASL clients. */
++char *CloneFileReqString(const char *name, size_t capacity, APTR pool,
++                        struct AslBase_intern *AslBase);
++
+ #define FREQ_FIRST_OBJECT(x) ((x)->Listview)
+ #define FREQ_LAST_OBJECT(x) ((x)->EraserGad)
+ 

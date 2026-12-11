@@ -1,0 +1,464 @@
+diff --git a/arch/m68k-amiga/boot/mmakefile.src b/arch/m68k-amiga/boot/mmakefile.src
+index ccf31ada..8e2f5ce0 100644
+--- a/arch/m68k-amiga/boot/mmakefile.src
++++ b/arch/m68k-amiga/boot/mmakefile.src
+@@ -3,6 +3,7 @@
+ #
+ 
+ include $(SRCDIR)/config/aros.cfg
++#MM kernel-link-amiga-m68k : kernel-amiga-m68k-scsi-a3000-kobj
+ 
+ #MM- kernel-link-amiga-m68k : \
+ #MM     general-setup-amiga-m68k \
+@@ -185,7 +186,7 @@ KLIBS   :=  graphics layers intuition gadtools icon workbench \
+             freeanim nonvolatile nvdisk \
+             mathffp \
+             setpatch lowlevel
+-KDEVS   := cd cd32mpeg ata ramdrive audio
++KDEVS   := cd cd32mpeg ata ramdrive audio scsi_a3000
+ KHNDLRS := cdrom
+ KHIDDS  := bus storage system p96gfx
+ KRSRCS  := battclock battmem potgo misc shellcommands workbook wbtag disk
+diff --git a/arch/m68k-amiga/devs/cd/cdtv.c b/arch/m68k-amiga/devs/cd/cdtv.c
+new file mode 100644
+index 00000000..a2fe1491
+--- /dev/null
++++ b/arch/m68k-amiga/devs/cd/cdtv.c
+@@ -0,0 +1,199 @@
++/* Original CDTV DMAC/TriPort data-disc backend. AROS Public License 1.1.
++ * Native register I/O; bounded command and DMA waits. Audio is not implemented.
++ */
++#include <aros/debug.h>
++#include <aros/symbolsets.h>
++#include <exec/memory.h>
++#include <exec/errors.h>
++#include <devices/cd.h>
++#include <devices/trackdisk.h>
++#include <libraries/configvars.h>
++#include <libraries/expansion.h>
++#include <hardware/intbits.h>
++#include <proto/exec.h>
++#include <proto/expansion.h>
++#include <string.h>
++#include "cd_intern.h"
++
++struct CDTVUnit {
++    struct cdBase *base;
++    volatile UBYTE *regs;
++    UBYTE *dma;
++    struct Interrupt interrupt;
++    volatile BOOL done;
++    BOOL ready;
++    ULONG blocks;
++};
++#define REG(u, off) ((u)->regs[(off)])
++
++static AROS_INTH1(cdtv_interrupt, struct CDTVUnit *, u)
++{
++    AROS_INTFUNC_INIT
++    if (!(REG(u, 0x41) & 0x20)) return FALSE;
++    REG(u, 0xe4) = 0;
++    u->done = TRUE;
++    return TRUE;
++    AROS_INTFUNC_EXIT
++}
++
++static BOOL cmd(struct CDTVUnit *u, const UBYTE *bytes, ULONG size, UBYTE *response)
++{
++    ULONG n;
++    /* Latch STEN in TriPort mode 1, with its interrupt mask disabled.
++     * A level poll with timer delays can miss the short acknowledgement. */
++    REG(u, 0xb4) = 0;
++    (void)REG(u, 0xbe);
++    REG(u, 0xb2) = 3; /* CMD + ENABLE */
++    for (n = 0; n < size; n++) REG(u, 0xa1) = bytes[n];
++    for (n = 0; n < 2000 && !(REG(u, 0xb4) & 8); n++) cdDelayMS(u->base, 1);
++    if (n == 2000) { bug("[CDTV] command %02lx timed out\n", (ULONG)bytes[0]); return FALSE; }
++    if (response) *response = REG(u, 0xa1);
++    return TRUE;
++}
++
++static BOOL sector(struct CDTVUnit *u, ULONG lba);
++static VOID init_unit(APTR data)
++{
++    struct CDTVUnit *u = data;
++    const UBYTE mode[7] = {0x84, 0, 8, 0, 0, 0, 0};
++    const UBYTE motor[7] = {4, 0, 0, 0, 0, 0, 0};
++    REG(u, 0x43) = 0;
++    REG(u, 0xe2) = 0;
++    REG(u, 0xe4) = 0;
++    REG(u, 0xbc) = 1; /* latch status transitions, no TriPort IRQ */
++    REG(u, 0xb8) = 0xff;
++    REG(u, 0xba) = 0;
++    REG(u, 0xb2) = 3;
++    u->ready = cmd(u, mode, 7, NULL) && cmd(u, motor, 7, NULL);
++    if (u->ready && sector(u, 16) && !memcmp(u->dma + 1, "CD001", 5))
++        u->blocks = (ULONG)u->dma[84] << 24 | (ULONG)u->dma[85] << 16 |
++            (ULONG)u->dma[86] << 8 | u->dma[87];
++    bug("[CDTV] native DMAC/TriPort backend ready=%ld at %p\n", (LONG)u->ready, u->regs);
++}
++
++static BOOL sector(struct CDTVUnit *u, ULONG lba)
++{
++    UBYTE read[7] = {2, lba >> 16, lba >> 8, lba, 0, 1, 0};
++    const UBYTE status = 0x81;
++    UBYTE response = 0;
++    ULONG n, address = (ULONG)u->dma;
++    if (!cmd(u, read, 7, NULL)) return FALSE;
++    CacheClearU();
++    REG(u, 0xe2) = 0;
++    REG(u, 0xe4) = 0;
++    REG(u, 0x80) = 0; REG(u, 0x81) = 0; REG(u, 0x82) = 4; REG(u, 0x83) = 0;
++    REG(u, 0x84) = address >> 24; REG(u, 0x85) = address >> 16;
++    REG(u, 0x86) = address >> 8; REG(u, 0x87) = address;
++    u->done = FALSE;
++    REG(u, 0xb2) = 0x0b; /* CMD + ENABLE + DTEN */
++    REG(u, 0x43) = 0x90; /* TCEN + INTEN, CD-to-memory DMA */
++    REG(u, 0xe0) = 0;
++    for (n = 0; n < 3000 && !u->done; n++) cdDelayMS(u->base, 1);
++    REG(u, 0xe2) = 0; REG(u, 0x43) = 0; REG(u, 0xe4) = 0;
++    CacheClearU();
++    if (!u->done) bug("[CDTV] DMA timeout at sector %lu\n", lba);
++    return u->done && cmd(u, &status, 1, &response) &&
++        (response & 0x50) == 0x40; /* media present, no controller read error */
++}
++
++static LONG do_io(struct IOStdReq *io, APTR data)
++{
++    struct CDTVUnit *u = data;
++    io->io_Actual = 0;
++    switch (io->io_Command) {
++    case CMD_READ: {
++        ULONG offset = io->io_Offset, remaining = io->io_Length;
++        UBYTE *destination = io->io_Data;
++        if (!u->ready) return CDERR_NoDisk;
++        if (!destination && remaining) return IOERR_BADADDRESS;
++        if (u->blocks && (offset / 2048 >= u->blocks ||
++            remaining > u->blocks * 2048 - offset)) return IOERR_BADLENGTH;
++        while (remaining) {
++            ULONG part = 2048 - (offset & 2047);
++            if (io->io_Flags & IOF_ABORT) return IOERR_ABORTED;
++            if (part > remaining) part = remaining;
++            if (!sector(u, offset / 2048)) return CDERR_NotSpecified;
++            CopyMem(u->dma + (offset & 2047), destination, part);
++            remaining -= part; offset += part; destination += part;
++            io->io_Actual += part;
++        }
++        return 0;
++    }
++    case CD_CHANGESTATE: {
++        const UBYTE status = 0x81;
++        UBYTE response = 0;
++        if (!cmd(u, &status, 1, &response)) return CDERR_NotSpecified;
++        io->io_Actual = (response & 0x40) ? 0 : 1;
++        return 0;
++    }
++    case CD_CHANGENUM: return 0;
++    case CD_GETGEOMETRY: {
++        struct DriveGeometry *g = io->io_Data;
++        if (!g || io->io_Length < sizeof(*g)) return IOERR_BADLENGTH;
++        if (!u->blocks) return CDERR_NoDisk;
++        memset(g, 0, sizeof(*g));
++        g->dg_SectorSize = 2048; g->dg_TotalSectors = u->blocks;
++        g->dg_Cylinders = u->blocks; g->dg_CylSectors = 1;
++        g->dg_Heads = g->dg_TrackSectors = 1;
++        g->dg_DeviceType = DG_CDROM; g->dg_Flags = DGF_REMOVABLE;
++        g->dg_BufMemType = MEMF_PUBLIC; io->io_Actual = sizeof(*g);
++        return 0;
++    }
++    case CD_PROTSTATUS: io->io_Actual = 1; return 0;
++    case CD_INFO: {
++        struct CDInfo info = {0};
++        if (io->io_Length < sizeof(info)) return IOERR_BADLENGTH;
++        info.SectorSize = 2048; info.MaxSpeed = 75;
++        info.ReadSpeed = info.PlaySpeed = info.ReadXLSpeed = 75;
++        info.Status = CDSTSF_CLOSED | CDSTSF_DISK | CDSTSF_CDROM;
++        CopyMem(&info, io->io_Data, sizeof(info)); io->io_Actual = sizeof(info);
++        return 0;
++    }
++    case CMD_CLEAR: case CMD_UPDATE: case CD_MOTOR: return 0;
++    case CMD_WRITE: return TDERR_WriteProt;
++    default: return IOERR_NOCMD;
++    }
++}
++
++static BOOL can_quick(const struct IOStdReq *io, APTR data) { return FALSE; }
++static VOID expunge(APTR data)
++{
++    struct CDTVUnit *u = data;
++    REG(u, 0x43) = 0; REG(u, 0xe2) = 0; REG(u, 0xe4) = 0;
++    RemIntServer(INTB_PORTS, &u->interrupt);
++    FreeMem(u->dma, 2048); FreeVec(u);
++}
++static const struct cdUnitOps ops = {
++    .uo_Name = "CDTV native CD", .uo_DoIO = do_io, .uo_CanQuick = can_quick,
++    .uo_Expunge = expunge, .uo_Init = init_unit,
++};
++static const struct DosEnvec envec = {
++    .de_TableSize = DE_BOOTBLOCKS, .de_SizeBlock = 512, .de_Surfaces = 1,
++    .de_SectorPerBlock = 1, .de_BlocksPerTrack = 1, .de_NumBuffers = 1,
++    .de_BufMemType = MEMF_PUBLIC, .de_MaxTransfer = 32768, .de_Mask = 0xfffffffe,
++    .de_DosType = AROS_MAKE_ID('C', 'D', 'V', 'D'),
++};
++static int init_backend(LIBBASETYPE *base)
++{
++    struct ExpansionBase *ExpansionBase = (APTR)OpenLibrary("expansion.library", 0);
++    struct ConfigDev *config;
++    struct CDTVUnit *u;
++    if (!ExpansionBase) return TRUE;
++    config = FindConfigDev(NULL, 514, 3);
++    CloseLibrary((APTR)ExpansionBase);
++    if (!config) return TRUE;
++    u = AllocVec(sizeof(*u), MEMF_PUBLIC | MEMF_CLEAR);
++    if (!u) return FALSE;
++    u->base = base; u->regs = config->cd_BoardAddr;
++    u->dma = AllocMem(2048, MEMF_CHIP | MEMF_CLEAR);
++    if (!u->dma) { FreeVec(u); return FALSE; }
++    u->interrupt.is_Node.ln_Type = NT_INTERRUPT;
++    u->interrupt.is_Node.ln_Name = (STRPTR)ops.uo_Name;
++    u->interrupt.is_Code = (VOID_FUNC)cdtv_interrupt;
++    u->interrupt.is_Data = u;
++    REG(u, 0x43) = 0; REG(u, 0xe4) = 0;
++    AddIntServer(INTB_PORTS, &u->interrupt);
++    if (cdAddUnit(base, &ops, u, &envec) < 0) { expunge(u); return FALSE; }
++    return TRUE;
++}
++ADD2INITLIB(init_backend, 33);
+diff --git a/arch/m68k-amiga/devs/cd/mmakefile.src b/arch/m68k-amiga/devs/cd/mmakefile.src
+index 30a04f0b..cba8e5eb 100644
+--- a/arch/m68k-amiga/devs/cd/mmakefile.src
++++ b/arch/m68k-amiga/devs/cd/mmakefile.src
+@@ -8,7 +8,7 @@
+ 
+ include $(SRCDIR)/config/aros.cfg
+ 
+-FILES := cd cd32
++FILES := cd cd32 cdtv
+ 
+ # Native CD32 regressions belong to the CD device component.
+ #MM- test-amiga-m68k : test-devices-cd-amiga-m68k
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/mmakefile.src b/arch/m68k-amiga/devs/scsi_a3000/mmakefile.src
+new file mode 100644
+index 00000000..c2805f4b
+--- /dev/null
++++ b/arch/m68k-amiga/devs/scsi_a3000/mmakefile.src
+@@ -0,0 +1,5 @@
++include $(SRCDIR)/config/aros.cfg
++OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
++%build_module mmake=kernel-amiga-m68k-scsi-a3000 \
++    modname=scsi_a3000 modtype=device files="native_scsi"
++%common
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+new file mode 100644
+index 00000000..a482bb5b
+--- /dev/null
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -0,0 +1,168 @@
++/*
++ * Original A3000 WD33C93/SuperDMAC boot driver. AROS Public License 1.1.
++ * Bounded polled command completion; a chip-RAM bounce buffer limits DMA to
++ * one 512-byte block at a time. Native register I/O only, no emulator traps.
++ */
++#include <aros/debug.h>
++#include <aros/symbolsets.h>
++#include <exec/memory.h>
++#include <exec/execbase.h>
++#include <exec/errors.h>
++#include <devices/trackdisk.h>
++#include <devices/scsidisk.h>
++#include <dos/filehandler.h>
++#include <libraries/expansion.h>
++#include <proto/exec.h>
++#include <proto/expansion.h>
++#include <string.h>
++#include "native_scsi.h"
++#include LC_LIBDEFS_FILE
++
++#define ASR (*(volatile UBYTE *)0x00dd0041)
++#define DATA (*(volatile UBYTE *)0x00dd0043)
++#define DMAW(off) (*(volatile UWORD *)(0x00dd0000 + (off)))
++#define DMAL(off) (*(volatile ULONG *)(0x00dd0000 + (off)))
++static void wr(UBYTE reg, UBYTE value) { ASR = reg; DATA = value; }
++static UBYTE rd(UBYTE reg) { ASR = reg; return DATA; }
++static int wait_status(void)
++{
++    ULONG budget = 2000000;
++    while (budget--)
++        if (ASR & 0x80) return rd(0x17);
++    return -1;
++}
++
++static BOOL command(struct NativeSCSIBase *b, const UBYTE *cdb, ULONG len, BOOL writing)
++{
++    int status, i;
++    ULONG address = (ULONG)b->dma;
++    DMAW(0x3e) = 0;
++    for (i = 0; i < 8 && (ASR & 0x80); i++) (void)rd(0x17);
++    wr(1, 0x88); /* burst DMA; suppress trailing disconnect interrupt */
++    wr(2, 0x20);
++    for (i = 0; i < 12; i++) wr(3 + i, cdb[i]);
++    wr(0x0f, 0);
++    wr(0x10, 0);
++    wr(0x11, 0); /* asynchronous SCSI */
++    wr(0x12, len >> 16); wr(0x13, len >> 8); wr(0x14, len);
++    wr(0x15, 0); /* SCSI target 0, LUN 0 */
++    if (len) {
++        CacheClearU();
++        DMAW(0x0a) = writing ? 0 : 2;
++        DMAL(0x04) = len / 2;
++        DMAL(0x0c) = address;
++        DMAW(0x12) = 0;
++    }
++    wr(0x18, 0x08); /* select with ATN and transfer */
++    status = wait_status();
++    DMAW(0x3e) = 0;
++    CacheClearU();
++    if (status != 0x16 || rd(0x0f) != 0) {
++        bug("[A3000SCSI] command=%02lx status=%02lx phase=%02lx\n", (ULONG)cdb[0], (ULONG)status, (ULONG)rd(0x10));
++        return FALSE;
++    }
++    return TRUE;
++}
++
++static BOOL is_a3000(void)
++{
++    struct MemHeader *mh;
++    struct ExecBase *sys = *(struct ExecBase **)4;
++    for (mh = (APTR)sys->MemList.lh_Head; mh->mh_Node.ln_Succ; mh = (APTR)mh->mh_Node.ln_Succ)
++        if ((ULONG)mh->mh_Lower >= 0x07000000 && (ULONG)mh->mh_Upper <= 0x08000000) return TRUE;
++    return FALSE;
++}
++
++static int init(LIBBASETYPEPTR b)
++{
++    UBYTE cdb[12] = {0x25};
++    struct ExpansionBase *ExpansionBase;
++    IPTR pp[24] = {0};
++    struct DeviceNode *node;
++    InitSemaphore(&b->lock);
++    if (!is_a3000()) return TRUE;
++    b->dma = AllocMem(512, MEMF_CHIP | MEMF_CLEAR);
++    if (!b->dma) return TRUE;
++    DMAW(0x0a) = 0;
++    wr(0, 7); wr(0x18, 0);
++    if (wait_status() < 0) goto absent;
++    wr(0, 7);
++    if (!command(b, cdb, 8, FALSE)) goto absent;
++    b->blocks = ((ULONG)b->dma[0] << 24 | (ULONG)b->dma[1] << 16 | (ULONG)b->dma[2] << 8 | b->dma[3]) + 1;
++    if (b->dma[4] || b->dma[5] || b->dma[6] != 2 || b->dma[7] || !b->blocks) goto absent;
++    b->present = TRUE;
++    bug("[A3000SCSI] WD33C93/SuperDMAC target 0: %lu sectors\n", b->blocks);
++    ExpansionBase = (APTR)OpenLibrary("expansion.library", 0);
++    if (!ExpansionBase) return TRUE;
++    pp[0] = (IPTR)"SD0"; pp[1] = (IPTR)"scsi_a3000.device";
++    pp[4] = 16; pp[5] = 128; pp[7] = 4; pp[8] = 1; pp[9] = 32;
++    pp[10] = 2; pp[14] = b->blocks / 128 - 1; pp[15] = 30;
++    pp[16] = MEMF_PUBLIC; pp[17] = 0x1fe00; pp[18] = 0x7ffffffe;
++    pp[20] = 0x444f5300;
++    node = MakeDosNode(pp);
++    if (node) AddBootNode(0, ADNF_STARTPROC, node, NULL);
++    CloseLibrary((APTR)ExpansionBase);
++    return TRUE;
++absent:
++    FreeMem(b->dma, 512); b->dma = NULL;
++    return TRUE;
++}
++ADD2INITLIB(init, 0);
++
++static int open_device(LIBBASETYPEPTR b, struct IOStdReq *io, ULONG unit, ULONG flags)
++{
++    if (!b->present || unit) return FALSE;
++    io->io_Unit = &b->unit;
++    return TRUE;
++}
++static int close_device(LIBBASETYPEPTR b, struct IORequest *io) { return TRUE; }
++ADD2OPENDEV(open_device, 0);
++ADD2CLOSEDEV(close_device, 0);
++
++AROS_LH1(void, BeginIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPTR, LIBBASE, 5, A3000SCSI)
++{
++    AROS_LIBFUNC_INIT
++    struct IOStdReq *io = (APTR)request;
++    io->io_Error = 0; io->io_Actual = 0;
++    ObtainSemaphore(&LIBBASE->lock);
++    switch (io->io_Command) {
++    case CMD_READ: case CMD_WRITE: {
++        ULONG sector = io->io_Offset / 512, count = io->io_Length / 512, i;
++        UBYTE *data = io->io_Data;
++        BOOL writing = io->io_Command == CMD_WRITE;
++        if ((io->io_Length && !data) || (io->io_Length & 511) || (io->io_Offset & 511) || sector >= LIBBASE->blocks || count > LIBBASE->blocks - sector) { io->io_Error = IOERR_BADLENGTH; break; }
++        for (i = 0; i < count; i++, sector++) {
++            UBYTE cdb[12] = {0};
++            cdb[0] = writing ? 0x2a : 0x28;
++            cdb[2] = sector >> 24; cdb[3] = sector >> 16; cdb[4] = sector >> 8; cdb[5] = sector;
++            cdb[8] = 1;
++            if (writing) CopyMem(data + i * 512, LIBBASE->dma, 512);
++            if (!command(LIBBASE, cdb, 512, writing)) { io->io_Error = TDERR_NotSpecified; break; }
++            if (!writing) CopyMem(LIBBASE->dma, data + i * 512, 512);
++            io->io_Actual += 512;
++        }
++        break;
++    }
++    case TD_GETGEOMETRY: {
++        struct DriveGeometry *g = io->io_Data;
++        if (!g || io->io_Length < sizeof(*g)) { io->io_Error = IOERR_BADLENGTH; break; }
++        memset(g, 0, sizeof(*g));
++        g->dg_SectorSize = 512; g->dg_TotalSectors = LIBBASE->blocks;
++        g->dg_Cylinders = LIBBASE->blocks / 128; g->dg_CylSectors = 128;
++        g->dg_Heads = 4; g->dg_TrackSectors = 32; g->dg_BufMemType = MEMF_PUBLIC;
++        io->io_Actual = sizeof(*g); break;
++    }
++    case TD_GETDRIVETYPE: io->io_Actual = DRIVE3_5; break;
++    case CMD_UPDATE: case CMD_CLEAR: case TD_MOTOR: case TD_CHANGESTATE: case TD_PROTSTATUS: case TD_CHANGENUM: break;
++    default: io->io_Error = IOERR_NOCMD;
++    }
++    ReleaseSemaphore(&LIBBASE->lock);
++    if (!(io->io_Flags & IOF_QUICK)) ReplyMsg(&io->io_Message);
++    AROS_LIBFUNC_EXIT
++}
++AROS_LH1(LONG, AbortIO, AROS_LHA(struct IORequest *, request, A1), LIBBASETYPEPTR, LIBBASE, 6, A3000SCSI)
++{
++    AROS_LIBFUNC_INIT
++    return IOERR_NOCMD;
++    AROS_LIBFUNC_EXIT
++}
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+new file mode 100644
+index 00000000..3ea68923
+--- /dev/null
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.h
+@@ -0,0 +1,14 @@
++/* AROS Public License 1.1. Original native A3000 controller implementation. */
++#ifndef AMIGAROM_NATIVE_SCSI_H
++#define AMIGAROM_NATIVE_SCSI_H
++#include <exec/devices.h>
++#include <exec/semaphores.h>
++struct NativeSCSIBase {
++    struct Device device;
++    struct Unit unit;
++    struct SignalSemaphore lock;
++    UBYTE *dma;
++    ULONG blocks;
++    BOOL present;
++};
++#endif
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/scsi_a3000.conf b/arch/m68k-amiga/devs/scsi_a3000/scsi_a3000.conf
+new file mode 100644
+index 00000000..d530002c
+--- /dev/null
++++ b/arch/m68k-amiga/devs/scsi_a3000/scsi_a3000.conf
+@@ -0,0 +1,14 @@
++##begin config
++basename A3000SCSI
++version 1.0
++libbasetype struct NativeSCSIBase
++residentpri 4
++beginio_func BeginIO
++abortio_func AbortIO
++options noexpunge
++##end config
++##begin cdefprivate
++#include <exec/devices.h>
++#include <exec/io.h>
++#include "native_scsi.h"
++##end cdefprivate

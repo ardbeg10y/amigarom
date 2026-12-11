@@ -1,0 +1,168 @@
+diff --git a/src/a2091.cpp b/src/a2091.cpp
+index be29686..e80de56 100644
+--- a/src/a2091.cpp
++++ b/src/a2091.cpp
+@@ -23,6 +23,7 @@
+ #include "sysconfig.h"
+ #include "sysdeps.h"
+ #include "amigarom_storage_test.h"
++#include <map>
+ 
+ #include "options.h"
+ #include "uae.h"
+@@ -503,8 +504,13 @@ static void dmac_a2091_cint (struct wd_state *wd)
+ 	rethink_a2091 ();
+ }
+ 
++static void doscsistatus(struct wd_state *,uae_u8);
++static std::map<void *,wd_state *> aros_wd_states;
++static void aros_wd_complete(void *key,unsigned status) { doscsistatus(aros_wd_states[key],status); }
+ static void doscsistatus(struct wd_state *wd, uae_u8 status)
+ {
++    aros_wd_states[&wd->wc]=wd;
++    if(status==0x16 && amigarom_completion_defer(&wd->wc,status,aros_wd_complete))return;
+ 	wd->wc.wdregs[WD_SCSI_STATUS] = status;
+ 	wd->wc.auxstatus |= ASR_INT;
+ #if WD33C93_DEBUG > 1
+diff --git a/src/hardfile.cpp b/src/hardfile.cpp
+index 4e322db..09046d5 100644
+--- a/src/hardfile.cpp
++++ b/src/hardfile.cpp
+@@ -243,6 +243,7 @@ static void aros_irq_callback(uae_u32 index)
+ }
+ void amigarom_irq_begin(void *key,void *handle,const uint8_t *cdb)
+ {
++    amigarom_stress_begin(key,handle,cdb);
+     if(!getenv("AMIGAROM_IRQ_TEST")) return;
+     scsi_data *sd=(scsi_data *)handle;
+     if(!sd || !sd->hfd) return;
+@@ -287,11 +288,91 @@ bool amigarom_irq_gate(void *key,bool level,void (*raise)(void *))
+ }
+ void amigarom_irq_reset(void *key)
+ {
++    amigarom_stress_reset(key);
+     if(!getenv("AMIGAROM_IRQ_TEST")) return;
+     auto found=aros_irq_states.find(key);
+     if(found!=aros_irq_states.end()) { found->second.generation++;found->second.requested=false; }
+ }
+ 
++/* Status publication delay, independent of IRQ-wire delivery. Shared pulses
++ * continue after reset, but the generation check forbids stale status. */
++struct aros_stress_state {
++    unsigned generation=0,cmd=0,lba=0,frames=0;
++    hardfiledata *hfd=NULL;
++    bool scheduled=false,release=false;
++};
++struct aros_stress_event {
++    void *key;unsigned generation,cmd,lba,frames,value;
++    hardfiledata *hfd;void (*complete)(void *,unsigned);
++};
++static std::map<void *,aros_stress_state> aros_stress_states;
++static std::map<hardfiledata *,unsigned> aros_stress_write;
++static std::vector<aros_stress_event> aros_stress_events;
++static void aros_stress_log(const char *kind,const aros_stress_event &event,unsigned value)
++{
++    write_log("STRESS_TEST event=%s image=%s lun=%d cmd=%02x lba=%u frames=%u value=%u\n",
++        kind,event.hfd->ci.rootdir,event.hfd->virtual_scsi_lun,event.cmd,event.lba,event.frames,value);
++}
++static void aros_stress_pulse(uae_u32 token)
++{
++    aros_stress_event &event=aros_stress_events[token];
++    INTREQ(0x8008);
++    if(--event.value) event2_newevent2(227*4,token,aros_stress_pulse);
++    else aros_stress_log("storm_done",event,event.frames*78);
++}
++static void aros_stress_complete(uae_u32 token)
++{
++    aros_stress_event event=aros_stress_events[token];
++    aros_stress_state &state=aros_stress_states[event.key];
++    if(state.generation!=event.generation) { aros_stress_log("discard_status",event,0);return; }
++    state.release=true;
++    aros_stress_log("complete_status",event,event.value);
++    event.complete(event.key,event.value);
++}
++void amigarom_stress_begin(void *key,void *handle,const uint8_t *cdb)
++{
++    if(!getenv("AMIGAROM_STRESS_TEST"))return;
++    scsi_data *sd=(scsi_data *)handle;if(!sd || !sd->hfd)return;
++    hardfiledata *hfd=&sd->hfd->hfd;
++    unsigned cmd=cdb[0],lba=(cdb[2]<<24)|(cdb[3]<<16)|(cdb[4]<<8)|cdb[5],frames=0;
++    if(cmd==0x2a)aros_stress_write[hfd]=lba;
++    if(cmd==0x28) {
++        if(lba==100)frames=8;
++        if(lba==101)frames=30;
++        if(lba==102)frames=120;
++        if(lba==103 || lba==104)frames=12;
++        if(lba==105)frames=30;
++        if(lba==106)frames=3;
++    }
++    if(cmd==0x2a && lba==112)frames=12;
++    if(cmd==0x35 && aros_stress_write[hfd]==121) { frames=12;lba=121;aros_stress_write[hfd]=0; }
++    aros_stress_state &state=aros_stress_states[key];unsigned gen=state.generation+1;
++    state=aros_stress_state();state.generation=gen;state.cmd=cmd;state.lba=lba;state.frames=frames;state.hfd=hfd;
++}
++bool amigarom_completion_defer(void *key,unsigned value,void (*complete)(void *,unsigned))
++{
++    if(!getenv("AMIGAROM_STRESS_TEST"))return false;
++    auto found=aros_stress_states.find(key);if(found==aros_stress_states.end())return false;
++    aros_stress_state &state=found->second;
++    if(!state.frames || state.release)return false;
++    if(!state.scheduled) {
++        state.scheduled=true;
++        aros_stress_event event={key,state.generation,state.cmd,state.lba,state.frames,value,state.hfd,complete};
++        aros_stress_events.push_back(event);unsigned token=aros_stress_events.size()-1;
++        aros_stress_log("defer_status",event,value);
++        event2_newevent2(227*312*state.frames,token,aros_stress_complete);
++        event.frames=state.frames+3;event.value=event.frames*78;
++        aros_stress_events.push_back(event);token=aros_stress_events.size()-1;
++        aros_stress_log("storm_start",event,event.value);
++        event2_newevent2(227*4,token,aros_stress_pulse);
++    }
++    return true;
++}
++void amigarom_stress_reset(void *key)
++{
++    if(getenv("AMIGAROM_STRESS_TEST"))aros_stress_states[key].generation++;
++}
++
+ #ifdef WITH_CHD
+ #include "archivers/chd/chdtypes.h"
+ #include "archivers/chd/chd.h"
+diff --git a/src/include/amigarom_storage_test.h b/src/include/amigarom_storage_test.h
+index 02b8f78..ecefff0 100644
+--- a/src/include/amigarom_storage_test.h
++++ b/src/include/amigarom_storage_test.h
+@@ -17,4 +17,7 @@ void amigarom_dma_release_handle(void *);
+ void amigarom_irq_begin(void *,void *,const uint8_t *);
+ bool amigarom_irq_gate(void *,bool,void (*)(void *));
+ void amigarom_irq_reset(void *);
++void amigarom_stress_begin(void *,void *,const uint8_t *);
++bool amigarom_completion_defer(void *,unsigned,void (*)(void *,unsigned));
++void amigarom_stress_reset(void *);
+ #endif
+diff --git a/src/qemuvga/lsi53c710.cpp b/src/qemuvga/lsi53c710.cpp
+index 2dcd7a4..3ab452c 100644
+--- a/src/qemuvga/lsi53c710.cpp
++++ b/src/qemuvga/lsi53c710.cpp
+@@ -20,6 +20,7 @@
+ #include "qemuuaeglue.h"
+ #include "queue.h"
+ #include "amigarom_storage_test.h"
++#include <map>
+ 
+ //#include "hw/hw.h"
+ //#include "hw/pci/pci.h"
+@@ -434,8 +435,13 @@ static void lsi_script_scsi_interrupt(LSIState710 *s, int stat0)
+ }
+ 
+ /* Stop SCRIPTS execution and raise a DMA interrupt.  */
++static void lsi_script_dma_interrupt(LSIState710 *,int);
++static std::map<void *,LSIState710 *> aros_lsi_states;
++static void aros_lsi_complete(void *key,unsigned status) { lsi_script_dma_interrupt(aros_lsi_states[key],status); }
+ static void lsi_script_dma_interrupt(LSIState710 *s, int stat)
+ {
++    aros_lsi_states[PCI_DEVICE(s)]=s;
++    if((stat&LSI_DSTAT_SIR) && amigarom_completion_defer(PCI_DEVICE(s),stat,aros_lsi_complete)) { lsi_stop_script(s);return; }
+     DPRINTF("DMA Interrupt 0x%x prev 0x%x\n", stat, s->dstat);
+     s->dstat |= stat;
+     lsi_update_irq(s);

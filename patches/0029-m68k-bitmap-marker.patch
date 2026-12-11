@@ -1,0 +1,49 @@
+diff --git a/rom/graphics/allocbitmap.c b/rom/graphics/allocbitmap.c
+index b03a36c3..3f5ca933 100644
+--- a/rom/graphics/allocbitmap.c
++++ b/rom/graphics/allocbitmap.c
+@@ -363,7 +363,7 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+     */
+     if((depth > 8) || (hiddmode != vHidd_ModeID_Invalid) ||
+             (friend_bitmap && (friend_bitmap->Flags & BMF_SPECIALFMT)) ||
+-            (friend_bitmap && (friend_bitmap->pad == HIDD_BM_PAD_MAGIC)) ||
++            (friend_bitmap && IS_HIDD_BM(friend_bitmap)) ||
+             (flags & BMF_SPECIALFMT) ||
+             ((flags & BMF_REQUESTVMEM) == BMF_REQUESTVMEM)) {
+         struct TagItem bm_tags[10];
+@@ -642,8 +642,13 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+                             | (pbm->Flags & BMF_INTERLEAVED);
+                     }
+ 
+-                    /* Mark this is a HIDD bitmap via the pad field */
+-                    nbm->pad = HIDD_BM_PAD_MAGIC;
++                    /* Keep a standard planar bitmap recognizable to classic clients. */
++#if defined(__mc68000__)
++                    if (pbm)
++                        nbm->Flags |= HIDD_BMF_CLASSIC_PLANAR;
++                    else
++#endif
++                        nbm->pad = HIDD_BM_PAD_MAGIC;
+ 
+                     ReturnPtr("AllocBitMap", struct BitMap *, nbm);
+                 }
+diff --git a/rom/hidds/gfx/include/gfx.h b/rom/hidds/gfx/include/gfx.h
+index fa488003..60f9f30c 100644
+--- a/rom/hidds/gfx/include/gfx.h
++++ b/rom/hidds/gfx/include/gfx.h
+@@ -980,7 +980,15 @@ enum
+ 
+ /* How we hide HIDD bitmaps inside struct BitMap */
+ #define HIDD_BM_PAD_MAGIC        0x6148 /* 'Ah' - AROS HIDD */
++#if defined(__mc68000__)
++/* Keep the padding word zero for standard planar bitmaps. Some classic
++ * applications look at it before deciding how to release a bitmap. */
++#define HIDD_BMF_CLASSIC_PLANAR  (1U << 6)
++#define IS_HIDD_BM(bitmap) ((bitmap)->pad == HIDD_BM_PAD_MAGIC || \
++    (!(bitmap)->pad && ((bitmap)->Flags & HIDD_BMF_CLASSIC_PLANAR)))
++#else
+ #define IS_HIDD_BM(bitmap) ((bitmap)->pad == HIDD_BM_PAD_MAGIC)
++#endif
+ 
+ #define HIDD_BM_EXTRAPLANES       8
+ struct HiddBitMapPlaneData

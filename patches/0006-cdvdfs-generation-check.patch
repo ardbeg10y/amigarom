@@ -1,0 +1,18 @@
+diff --git a/rom/filesys/CDVDFS/src/device.c b/rom/filesys/CDVDFS/src/device.c
+index 5b0b9698..81eed21c 100644
+--- a/rom/filesys/CDVDFS/src/device.c
++++ b/rom/filesys/CDVDFS/src/device.c
+@@ -1555,6 +1555,13 @@ static void Unmount (struct CDVDBase *global)
+ int Mount_Check (struct CDVDBase *global)
+ {
+     D(bug("[CDVDFS]\tMount_Check\n"));
++    /* The timer may be up to SCANINTERVAL seconds behind a real swap.
++     * Check the generation before resolving a new path on a cached volume. */
++    if (global->g_cd && global->g_disk_inserted) {
++        int ready = Test_Unit_Ready(global->g_cd);
++        if (!ready || global->g_cd->t_changeint != global->g_cd->t_changeint2)
++            Check_Disk(global);
++    }
+     if (!global->g_disk_inserted) {
+         /*
+          * No disk was inserted up to now: we will check whether

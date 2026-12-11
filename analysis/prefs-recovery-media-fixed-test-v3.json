@@ -1,0 +1,418 @@
+{
+  "source_sha256": {
+    "scsi_prefs.c": "c7dc46978bcc1398a34d6d2be77344f4848847b5e99734ca11418407c244b731",
+    "guest_prefs_recovery.c": "a38ec28cc4f79d4f258953a960e27b2cd2cb8a6a091f3eb1ed99c319f7c49582",
+    "guest_scsi_persistence_r22.c": "a2ed5dbf1bf34ff718de372b5d9c09487a800f997f65cf2fd3605f9cc11a5783",
+    "native_scsi_deadlines.h": "551a7a3fa4e78e086d34d22d104bd7b9076ee94f45c467f175910450ce336fe5"
+  },
+  "binaries": {
+    "SCSIPrefs": {
+      "path": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/SCSIPrefs",
+      "sha256": "8d4b4b8739e145e134527619402e81fa0bf5ea64979a36bb46febfdf86e3d750",
+      "defines": []
+    },
+    "SCSIPrefsTest": {
+      "path": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/SCSIPrefsTest",
+      "sha256": "a5a62da9080fe8b7a516bd116a74ee0fd4c258e2b03851f43ca64d4cdbfea560",
+      "defines": [
+        "-DSCSIPREFS_TEST"
+      ]
+    },
+    "GuestPrefsRecovery": {
+      "path": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/GuestPrefsRecovery",
+      "sha256": "6a73de70902baf07035324a1b534a655be4280118bf005453e1e9f0975d8a513",
+      "defines": []
+    },
+    "GuestPersistence": {
+      "path": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/GuestPersistence",
+      "sha256": "2e11d6cdfb56d0ba345aa852f68698e7b2619b1b9f0c756bc3c90cc65f8a071a",
+      "defines": []
+    }
+  },
+  "fixtures": [
+    {
+      "name": "wd-save-before-temp",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "before-temp",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-before-temp/rdb/native-test.hdf",
+      "sha256": "227f6292ba77f07082d201b2eee10405cf25de16cf365136268abdc50f1d2556"
+    },
+    {
+      "name": "wd-save-partial-temp",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "partial-temp",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-partial-temp/rdb/native-test.hdf",
+      "sha256": "6dbb190fb664cb8b62a86f16aed55ed58c90fc022a30ea75ac709cb55f5f1535"
+    },
+    {
+      "name": "wd-save-temp-closed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "temp-closed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-temp-closed/rdb/native-test.hdf",
+      "sha256": "860bd9527ee36f1af1f4303e470d80c55755880eda3758cc139b1c94021d09af"
+    },
+    {
+      "name": "wd-save-temp-flushed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "temp-flushed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-temp-flushed/rdb/native-test.hdf",
+      "sha256": "c2e67d76023ae1b487a0793c2a44e7cc5dafa03980e1e8ecf00ada8166f9f0f7"
+    },
+    {
+      "name": "wd-save-backup-copied",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "backup-copied",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-backup-copied/rdb/native-test.hdf",
+      "sha256": "bec22f39d5404ec0a0c27bfb85d4ee9a88961d9cdfd10d3efd9951887a86962e"
+    },
+    {
+      "name": "wd-save-backup-flushed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "backup-flushed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-backup-flushed/rdb/native-test.hdf",
+      "sha256": "6cae2d4f9ad8bac11555c82223d17b8fc4f76fc7dadd5e8f36e45cbdc987a8c1"
+    },
+    {
+      "name": "wd-save-main-removed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "main-removed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-main-removed/rdb/native-test.hdf",
+      "sha256": "1004ea028df99df847d1eb7124317e2ca8a425305a839db9c836698f200e063a"
+    },
+    {
+      "name": "wd-save-main-renamed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "main-renamed",
+      "expected": "either",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-main-renamed/rdb/native-test.hdf",
+      "sha256": "f9204be281e038bee9c9a13353f1d5e1cf308a1a927ea8119f7e0334d8082779"
+    },
+    {
+      "name": "wd-save-main-flushed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "main-flushed",
+      "expected": "new",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-main-flushed/rdb/native-test.hdf",
+      "sha256": "4403dc6e041fff7ced0c1dd97ec7770253603b01ade083ba5ec4ef041fa8463b"
+    },
+    {
+      "name": "wd-save-backup-removed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "backup-removed",
+      "expected": "new",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-backup-removed/rdb/native-test.hdf",
+      "sha256": "bf769a5acb60048ae551d8cb3210229885a1b79fbffcd2da9be50e2ba696dc8b"
+    },
+    {
+      "name": "wd-save-done",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "save",
+      "point": "done",
+      "expected": "new",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-save-done/rdb/native-test.hdf",
+      "sha256": "bd4e69e080e9382026ea4a34e9751727675414e8a4646332296db32b4161d00b"
+    },
+    {
+      "name": "wd-recover-recover-quarantine",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "recover",
+      "point": "recover-quarantine",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-recover-recover-quarantine/rdb/native-test.hdf",
+      "sha256": "45f7b7baecd017d5022c57bdfedd26f5440e9e1c945b124dbbc74eb449dd3f87"
+    },
+    {
+      "name": "wd-recover-recover-copied",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "recover",
+      "point": "recover-copied",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-recover-recover-copied/rdb/native-test.hdf",
+      "sha256": "82186c85709cb9c51d0be0e40a6aad5ba916bab376f0d566da856a3f673df7bd"
+    },
+    {
+      "name": "wd-recover-recover-restored",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "recover",
+      "point": "recover-restored",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-recover-recover-restored/rdb/native-test.hdf",
+      "sha256": "2cd9fcac06ebc75287fe192a2dbf8b706375f9d6c4d87a2b9341a74d9ace0af5"
+    },
+    {
+      "name": "wd-recover-recover-temp-removed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "recover",
+      "point": "recover-temp-removed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-recover-recover-temp-removed/rdb/native-test.hdf",
+      "sha256": "e0db1d0e02c47790e6e611ef9d1aef83ae78b98674d6f6ce23137fcbdc874f92"
+    },
+    {
+      "name": "wd-recover-recover-backup-removed",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "recover",
+      "point": "recover-backup-removed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-recover-recover-backup-removed/rdb/native-test.hdf",
+      "sha256": "5f4ffe9b529eb7645ce2949a22de3c5e46f5962f59846b0817fe05abd1a9dfa6"
+    },
+    {
+      "name": "wd-edges-edges",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "mode": "edges",
+      "point": "edges",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-edges-edges/rdb/native-test.hdf",
+      "sha256": "4cfec7b61b22dbca8f4d191c3bdbcf219cd128be6b452c0ef1257c7eb96d17ed"
+    },
+    {
+      "name": "ncr-save-before-temp",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "before-temp",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-before-temp/rdb/native-test.hdf",
+      "sha256": "4b3cf618aa1c92398f9bed19d5c2ccc8f65cd3b2288d13706b63f116c2b6878e"
+    },
+    {
+      "name": "ncr-save-partial-temp",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "partial-temp",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-partial-temp/rdb/native-test.hdf",
+      "sha256": "b00744abfe76db5a86aecd6d4f6ebeffdd0fa3de796c5df4b522d24a80de44eb"
+    },
+    {
+      "name": "ncr-save-temp-closed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "temp-closed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-temp-closed/rdb/native-test.hdf",
+      "sha256": "95085b9afacf5269f235eb54e75fc1344ea945ac586b10ea46e55ec2ae29bb82"
+    },
+    {
+      "name": "ncr-save-temp-flushed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "temp-flushed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-temp-flushed/rdb/native-test.hdf",
+      "sha256": "65063b71fd267b910330721aaef1f2d466182754dd81e46acb7e3b60e9a39d60"
+    },
+    {
+      "name": "ncr-save-backup-copied",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "backup-copied",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-backup-copied/rdb/native-test.hdf",
+      "sha256": "c8f5a9f33700449875f4ec96a6f60edeb947704e819a114a6567bd421074b6bf"
+    },
+    {
+      "name": "ncr-save-backup-flushed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "backup-flushed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-backup-flushed/rdb/native-test.hdf",
+      "sha256": "801428fe3f5721e84b7d7973696f644894db7c830ec932a6f272f47841ba270d"
+    },
+    {
+      "name": "ncr-save-main-removed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "main-removed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-main-removed/rdb/native-test.hdf",
+      "sha256": "95889d0e66c4c4f5b3c73c523e3386821b2f183afbf777ee25c701ba6216e47f"
+    },
+    {
+      "name": "ncr-save-main-renamed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "main-renamed",
+      "expected": "either",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-main-renamed/rdb/native-test.hdf",
+      "sha256": "87ce3bafe528b6771ad82f8f56d4b45f03fb26dc7ddb23a387b8a5a8abe5c9d2"
+    },
+    {
+      "name": "ncr-save-main-flushed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "main-flushed",
+      "expected": "new",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-main-flushed/rdb/native-test.hdf",
+      "sha256": "1ec2e279938a3fda8edb323a9dc512524a70693a96992c05e1dae92f062bb8ed"
+    },
+    {
+      "name": "ncr-save-backup-removed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "backup-removed",
+      "expected": "new",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-backup-removed/rdb/native-test.hdf",
+      "sha256": "07f6b1ab52ba1e5952ffa02f7ba144093fee1cab42d481752b472f1b2c7c27a2"
+    },
+    {
+      "name": "ncr-save-done",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "save",
+      "point": "done",
+      "expected": "new",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-save-done/rdb/native-test.hdf",
+      "sha256": "9136cdfdea615a59118e016279335eeb895818b57ab2a3e6c9cec3a3561d398e"
+    },
+    {
+      "name": "ncr-recover-recover-quarantine",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "recover",
+      "point": "recover-quarantine",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-recover-recover-quarantine/rdb/native-test.hdf",
+      "sha256": "c367986ed443e5382d1999c68807d7c4eceea9d8f7909adb12e1d69fa438d9a3"
+    },
+    {
+      "name": "ncr-recover-recover-copied",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "recover",
+      "point": "recover-copied",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-recover-recover-copied/rdb/native-test.hdf",
+      "sha256": "ee33cdc2e8d1736f9981be11085bf2febfb8ca9bcf8f4a28aa06cfe525f21214"
+    },
+    {
+      "name": "ncr-recover-recover-restored",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "recover",
+      "point": "recover-restored",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-recover-recover-restored/rdb/native-test.hdf",
+      "sha256": "df91177e0dd88f10010605d074ffc6de7d4d1ece9dede98162bd5d037235e7f0"
+    },
+    {
+      "name": "ncr-recover-recover-temp-removed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "recover",
+      "point": "recover-temp-removed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-recover-recover-temp-removed/rdb/native-test.hdf",
+      "sha256": "294cc80341d5fe72a89c686089bd4002f26cee61cecf2523df3ea14c93ebab13"
+    },
+    {
+      "name": "ncr-recover-recover-backup-removed",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "recover",
+      "point": "recover-backup-removed",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-recover-recover-backup-removed/rdb/native-test.hdf",
+      "sha256": "7f96c0398c22007df4ab8e8509a0f06be76eaeae92bd248444e6664c2230c61b"
+    },
+    {
+      "name": "ncr-edges-edges",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "mode": "edges",
+      "point": "edges",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-edges-edges/rdb/native-test.hdf",
+      "sha256": "933915c5932499bfa1028d78378b1f5b7d90b783eb397d153928cf176f7abe87"
+    },
+    {
+      "name": "wd-persist",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "unit": 0,
+      "mode": "persist",
+      "point": "reboot",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-persist/rdb/native-test.hdf",
+      "sha256": "c53e9276b8ae6ccedc9c393e217ce8a622a36e8133a6ea3df5cf2c9c738df5ff"
+    },
+    {
+      "name": "wd-lun1-persist",
+      "device": "scsi_a3000.device",
+      "profile": "a3000-ntsc",
+      "unit": 10,
+      "mode": "persist",
+      "point": "reboot",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/wd-lun1-persist/rdb/native-test.hdf",
+      "sha256": "50e475c3272353276ca3227aa535c7ae174c3d593467fbf1716508e5b393c4a3"
+    },
+    {
+      "name": "ncr-persist",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-ntsc",
+      "unit": 0,
+      "mode": "persist",
+      "point": "reboot",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-persist/rdb/native-test.hdf",
+      "sha256": "e7d73752517c7760feeb6ece4707b7ce1159e5492c51fe46e7cadc41e52bdef5"
+    },
+    {
+      "name": "ncr-nommu-persist",
+      "device": "scsi_a4000t.device",
+      "profile": "a4000t-nommu-ntsc",
+      "unit": 0,
+      "mode": "persist",
+      "point": "reboot",
+      "expected": "old",
+      "image": "/home/jsopanen/.cache/amigarom/prefs-recovery-media-v3/ncr-nommu-persist/rdb/native-test.hdf",
+      "sha256": "e7d73752517c7760feeb6ece4707b7ce1159e5492c51fe46e7cadc41e52bdef5"
+    }
+  ]
+}

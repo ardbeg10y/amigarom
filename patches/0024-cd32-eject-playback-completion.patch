@@ -1,0 +1,36 @@
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -430,6 +430,13 @@
+             cu->cu_CDInfo.Status = 0;
+             cu->cu_MediaKnown = TRUE;
+             cu->cu_MediaPresent = FALSE;
++
++            /* An eject can stop the drive without a playback-completion
++             * packet. Finish the outstanding request when media disappears. */
++            if (cu->cu_PlayRequest != NULL) {
++                cu->cu_PlayError = CDERR_NoDisk;
++                cu->cu_PlayDone = TRUE;
++            }
+         }
+         cdMediaChanged(&cu->cu_ChangeInts);
+         return TRUE;
+@@ -461,7 +468,8 @@
+ 
+     case CHCD_MULTI:
+         if (cu->cu_Misc->Response[(UBYTE)(RxHead + 1)] & CHERR_PLAYING) {
+-            cu->cu_CDInfo.Status |= CDSTSF_PLAYING;
++            if (cu->cu_CDInfo.Status & CDSTSF_DISK)
++                cu->cu_CDInfo.Status |= CDSTSF_PLAYING;
+         } else {
+             cu->cu_CDInfo.Status &= ~(CDSTSF_PLAYING | CDSTSF_PAUSED);
+             if (cu->cu_PlayRequest != NULL)
+@@ -634,7 +642,8 @@
+         UBYTE cmd[2] = { CHCD_STOP, 0 };
+         UBYTE res[2];
+ 
+-        CD32_Cmd(cu, cmd, sizeof(cmd), res, sizeof(res));
++        if (!cu->cu_PlayDone)
++            CD32_Cmd(cu, cmd, sizeof(cmd), res, sizeof(res));
+         cu->cu_CDInfo.Status &= ~(CDSTSF_PLAYING | CDSTSF_PAUSED |
+             CDSTSF_SEARCH | CDSTSF_DIRECTION);
+         cu->cu_PlayError = CDERR_ABORTED;

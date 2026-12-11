@@ -1,0 +1,10 @@
+arch/m68k-amiga/devs/scsi_a4000t/native_ncr.c
+/*
+ * Original NCR53C710/SCRIPTS boot driver for the A4000T onboard controller.
+ * AROS Public License 1.1. Register and instruction encodings follow the
+ * NCR 53C710 Data Manual. Native register I/O and DMA, no emulator traps.
+ * Narrow asynchronous SCSI, one outstanding command, LUN 0, 512-byte blocks.
+ */
+
+arch/m68k-amiga/devs/scsi_a4000t/native_ncr.h
+/* Original native A4000T driver. AROS Public License 1.1. */

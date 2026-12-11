@@ -1,0 +1,72 @@
+{
+  "source_files_rehashed_unchanged": 130,
+  "catalog_invariants": "pass",
+  "synthetic_tests": "test_carry_checksum_and_corruption (test_rom_catalog.FormatTests.test_carry_checksum_and_corruption) ... ok\ntest_header_footer (test_rom_catalog.FormatTests.test_header_footer) ... ok\ntest_reject_signature_and_invalid_pointers (test_rom_catalog.FormatTests.test_reject_signature_and_invalid_pointers) ... ok\ntest_relative_and_absolute_vector_tables (test_rom_catalog.FormatTests.test_relative_and_absolute_vector_tables) ... ok\ntest_resident_layout_and_signed_priority (test_rom_catalog.FormatTests.test_resident_layout_and_signed_priority) ... ok\ntest_split_widths_and_swap (test_rom_catalog.FormatTests.test_split_widths_and_swap) ... ok\n\n----------------------------------------------------------------------\nRan 6 tests in 0.002s\n\nOK",
+  "probes": [
+    {
+      "file": "a1000-bootstrap-boot.txt",
+      "sha256": "d0a5f22c6a5de2a08cca91253f03287153e25710c3e4157e5e35c3b1cc9c9075",
+      "mapped_bank_start": "00f80000",
+      "header_jump": "00f8008a",
+      "instruction_count": 29,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    },
+    {
+      "file": "a1200-40.68-boot.txt",
+      "sha256": "cec1570ef216418a99f49e9f678e990eebb292fe2648b562c4ca5b34c9b5c363",
+      "mapped_bank_start": "00f80000",
+      "header_jump": "00f800d2",
+      "instruction_count": 56,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    },
+    {
+      "file": "a4000-boot.txt",
+      "sha256": "3532283c2fc40e612d7b465615f9d3c46cc913047a11374633ba453b34692dfa",
+      "mapped_bank_start": "00f80000",
+      "header_jump": "00f800d2",
+      "instruction_count": 48,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    },
+    {
+      "file": "a4000t-40.70-boot.txt",
+      "sha256": "8501e56d142289c10d442ce02b3556d8556a8f7133232b556dcd22e04277a522",
+      "mapped_bank_start": "00f80000",
+      "header_jump": "00f800d2",
+      "instruction_count": 48,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    },
+    {
+      "file": "a500-34.5-boot.txt",
+      "sha256": "f6553844f5d324732af8aab75ec26a13f1092e5ab8de839352b44bfec61ac82c",
+      "mapped_bank_start": "00fc0000",
+      "header_jump": "00fc00d2",
+      "instruction_count": 28,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    },
+    {
+      "file": "generic-40.63-boot.txt",
+      "sha256": "552d74e94c2b6e8d01fe6d6f8d97346d2ba1debdae8197739224b0ee09183bc3",
+      "mapped_bank_start": "00f80000",
+      "header_jump": "00f800d2",
+      "instruction_count": 56,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    },
+    {
+      "file": "generic-47.111-boot.txt",
+      "sha256": "d46bb128f188435e7fbad0806d110ff7e3d1fd6fa7b894090b6d2b36a6195aad",
+      "mapped_bank_start": "00f80000",
+      "header_jump": "00f800d2",
+      "instruction_count": 20,
+      "coverage": "control flow reachable within entry..entry+191; outside branches unexamined",
+      "authority": "local-ghidra-static; not REA native Evidence"
+    }
+  ],
+  "full_aros_build": "not-run",
+  "emulator_or_hardware_boot": "not-run"
+}

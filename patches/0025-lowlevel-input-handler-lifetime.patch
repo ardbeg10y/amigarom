@@ -1,0 +1,257 @@
+diff --git a/workbench/libs/lowlevel/lowlevel_init.c b/workbench/libs/lowlevel/lowlevel_init.c
+index b59eecf0..2a9b5f4d 100644
+--- a/workbench/libs/lowlevel/lowlevel_init.c
++++ b/workbench/libs/lowlevel/lowlevel_init.c
+@@ -70,93 +70,89 @@ AROS_UFH2(struct InputEvent *, LowLevelInputHandler,
+     AROS_USERFUNC_EXIT
+ }
+ 
+-BOOL LowLevelInputInit(LIBBASETYPEPTR LowLevelBase)
++static BOOL LowLevelInputInit(LIBBASETYPEPTR LowLevelBase)
+ {
+-    D(bug("[lowlevel] %s()\n", __func__);)
+-
+-    NEWLIST(&LowLevelBase->ll_KBInterrupts);
+-    LowLevelBase->ll_LastKey = 0xFF;
+-
+-    if ((LowLevelBase->ll_InputMP = CreateMsgPort()))
+-    {
+-        D(bug("[lowlevel] %s: Input MsgPort @ 0x%p\n", __func__, LowLevelBase->ll_InputMP);)
++    struct MsgPort *port = CreateMsgPort();
++    struct IOStdReq *io;
++    struct Interrupt *handler;
+ 
+-        if ((LowLevelBase->ll_InputIO = (struct IOStdReq *)CreateIORequest(LowLevelBase->ll_InputMP, sizeof (struct IOStdReq))))
+-        {
+-            D(bug("[lowlevel] %s: Input IO Request @ 0x%p\n", __func__, LowLevelBase->ll_InputIO);)
+-
+-            if (!OpenDevice("input.device", -1, (struct IORequest *)LowLevelBase->ll_InputIO, 0))
+-            {
+-                LowLevelBase->ll_InputBase = (struct Library *)LowLevelBase->ll_InputIO->io_Device;
+-
+-                D(bug("[lowlevel] %s: InputBase @ %p\n", __func__, LowLevelBase->ll_InputBase));
+-
+-                LowLevelBase->ll_InputHandler = AllocMem(sizeof (struct Interrupt), MEMF_PUBLIC | MEMF_CLEAR);
+-                if (LowLevelBase->ll_InputHandler)
+-                {
+-                    LowLevelBase->ll_InputHandler->is_Code = (VOID_FUNC)AROS_ASMSYMNAME(LowLevelInputHandler);
+-                    LowLevelBase->ll_InputHandler->is_Data = LowLevelBase;
+-                    LowLevelBase->ll_InputHandler->is_Node.ln_Pri   = 50;
+-                    LowLevelBase->ll_InputHandler->is_Node.ln_Name  = "lowlevel input handler";
+-
+-                    LowLevelBase->ll_InputIO->io_Data = (APTR)LowLevelBase->ll_InputHandler;
+-                    LowLevelBase->ll_InputIO->io_Command = IND_ADDHANDLER;
+-                    DoIO((struct IORequest *)LowLevelBase->ll_InputIO);
+-
+-                    /*
+-                     * input.device does not complete IND_ADDHANDLER quick, it
+-                     * queues the request to its own task, so the DoIO() above
+-                     * waits on this port and needs the signal to get back out
+-                     * of WaitIO() again.
+-                     *
+-                     * That reply is the last thing the port ever sees: the
+-                     * handler stays registered for as long as we are here and
+-                     * CloseDevice() does not go through the port. So give the
+-                     * signal back now, and say the port no longer wants one -
+-                     * left asking, it would name a bit that is gone and a task
+-                     * that only happened to be the one to open us.
+-                     */
+-                    FreeSignal(LowLevelBase->ll_InputMP->mp_SigBit);
+-                    LowLevelBase->ll_InputMP->mp_SigBit = -1;
+-                    LowLevelBase->ll_InputMP->mp_Flags =
+-                        (LowLevelBase->ll_InputMP->mp_Flags & ~PF_ACTION) | PA_IGNORE;
+-                }
+-            }
+-            else
+-            {
+-                D(bug("[lowlevel] %s: failed to open 'input.device'\n", __func__);)
+-                return FALSE;
+-            }
+-        }
+-        else
+-        {
+-            D(bug("[lowlevel] %s: failed to create input iorequest\n", __func__);)
+-            return FALSE;
+-        }
+-    }
+-    else
+-    {
+-        D(bug("[lowlevel] %s: failed to create input msgport\n", __func__);)
++    if (!port)
+         return FALSE;
+-    }
++
++    io = (struct IOStdReq *)CreateIORequest(port, sizeof(*io));
++    if (!io)
++        goto delete_port;
++
++    if (OpenDevice("input.device", -1, (struct IORequest *)io, 0))
++        goto delete_request;
++
++    handler = AllocMem(sizeof(*handler), MEMF_PUBLIC | MEMF_CLEAR);
++    if (!handler)
++        goto close_device;
++
++    handler->is_Code = (VOID_FUNC)AROS_ASMSYMNAME(LowLevelInputHandler);
++    handler->is_Data = LowLevelBase;
++    handler->is_Node.ln_Pri = 50;
++    handler->is_Node.ln_Name = "lowlevel input handler";
++    io->io_Data = handler;
++    io->io_Command = IND_ADDHANDLER;
++    if (DoIO((struct IORequest *)io))
++        goto free_handler;
++
++    /* ADD/REM run in the input task. Release the opener's signal after
++     * registration and bind the port to the expunging task for removal. */
++    FreeSignal(port->mp_SigBit);
++    port->mp_SigBit = -1;
++    port->mp_Flags = PA_IGNORE;
++    port->mp_SigTask = NULL;
++    LowLevelBase->ll_InputMP = port;
++    LowLevelBase->ll_InputIO = io;
++    LowLevelBase->ll_InputHandler = handler;
+     return TRUE;
++
++free_handler:
++    FreeMem(handler, sizeof(*handler));
++close_device:
++    CloseDevice((struct IORequest *)io);
++delete_request:
++    DeleteIORequest((struct IORequest *)io);
++delete_port:
++    DeleteMsgPort(port);
++    return FALSE;
+ }
+ 
+-VOID LowLevelInputClose(LIBBASETYPEPTR LowLevelBase)
++static BOOL LowLevelInputClose(LIBBASETYPEPTR LowLevelBase)
+ {
+-    D(bug("[lowlevel] %s()\n", __func__);)
+-    if (LowLevelBase->ll_InputBase)
+-    {
+-        CloseDevice((struct IORequest *)LowLevelBase->ll_InputIO);
+-        LowLevelBase->ll_InputBase = NULL;
+-        DeleteIORequest((struct IORequest *)LowLevelBase->ll_InputIO);
+-        LowLevelBase->ll_InputIO = NULL;
+-        DeleteMsgPort(LowLevelBase->ll_InputMP);
+-        LowLevelBase->ll_InputMP = NULL;
+-    }
++    struct MsgPort *port = LowLevelBase->ll_InputMP;
++    struct IOStdReq *io = LowLevelBase->ll_InputIO;
++    ULONG saved;
++    LONG error;
++
++    if (!io)
++        return TRUE;
++
++    saved = SetSignal(0, SIGF_SINGLE);
++    port->mp_SigTask = FindTask(NULL);
++    port->mp_SigBit = SIGB_SINGLE;
++    port->mp_Flags = PA_SIGNAL;
++    io->io_Command = IND_REMHANDLER;
++    error = DoIO((struct IORequest *)io);
++    port->mp_Flags = PA_IGNORE;
++    port->mp_SigBit = -1;
++    port->mp_SigTask = NULL;
++    SetSignal(saved, SIGF_SINGLE);
++
++    if (error)
++        return FALSE;
++
++    CloseDevice((struct IORequest *)io);
++    FreeMem(LowLevelBase->ll_InputHandler, sizeof(struct Interrupt));
++    DeleteIORequest((struct IORequest *)io);
++    DeleteMsgPort(port);
++    return TRUE;
+ }
+ 
+-BOOL LowLevelTimerInit(LIBBASETYPEPTR LowLevelBase)
++static BOOL LowLevelTimerInit(LIBBASETYPEPTR LowLevelBase)
+ {
+     D(bug("[lowlevel] %s()\n", __func__);)
+ 
+@@ -201,10 +197,12 @@ BOOL LowLevelTimerInit(LIBBASETYPEPTR LowLevelBase)
+         D(bug("[lowlevel] %s: failed to create timer msgport\n", __func__);)
+     }
+ 
++    DeleteIORequest((struct IORequest *)LowLevelBase->ll_TimerIO);
++    DeleteMsgPort(LowLevelBase->ll_TimerMP);
+     return FALSE;
+ }
+ 
+-VOID LowLevelTimerClose(LIBBASETYPEPTR LowLevelBase)
++static VOID LowLevelTimerClose(LIBBASETYPEPTR LowLevelBase)
+ {
+     D(bug("[lowlevel] %s()\n", __func__);)
+     if (LowLevelBase->ll_TimerBase)
+@@ -215,10 +213,7 @@ VOID LowLevelTimerClose(LIBBASETYPEPTR LowLevelBase)
+         LowLevelBase->ll_TimerIO = NULL;
+         DeleteMsgPort(LowLevelBase->ll_TimerMP);
+         LowLevelBase->ll_TimerMP = NULL;
+-
+     }
+-    if (LowLevelBase->ll_UtilityBase)
+-        CloseLibrary(LowLevelBase->ll_UtilityBase);
+ }
+ 
+ static int Init(LIBBASETYPEPTR LowLevelBase)
+@@ -233,26 +228,20 @@ static int Init(LIBBASETYPEPTR LowLevelBase)
+     LowLevelBase->ll_SysReqNest = -1;
+     LowLevelBase->ll_InputNest = -1;
+ 
++    InitSemaphore(&LowLevelBase->ll_Lock);
++    LowLevelBase->ll_VBlank.is_Data = NULL;
++    LowLevelBase->ll_VBlank.is_Code = NULL;
++
+     if ((LowLevelBase->ll_UtilityBase = OpenLibrary("utility.library", 0)))
+     {
+-        if (LowLevelInputInit(LowLevelBase))
++        if (LowLevelTimerInit(LowLevelBase))
+         {
+-            if (LowLevelTimerInit(LowLevelBase))
+-            {
+-                InitSemaphore(&LowLevelBase->ll_Lock);
+-                LowLevelBase->ll_VBlank.is_Data = NULL;
+-                LowLevelBase->ll_VBlank.is_Code = NULL;
+-
++            if (LowLevelInputInit(LowLevelBase))
+                 return TRUE;
+-            }
+-            D(bug("[lowlevel] %s: failed to initialise timer device\n", __func__);)
+ 
+-            LowLevelInputClose(LowLevelBase);
+-        }
+-        else
+-        {
+-            D(bug("[lowlevel] %s: failed to initialise input device\n", __func__);)
++            LowLevelTimerClose(LowLevelBase);
+         }
++        CloseLibrary(LowLevelBase->ll_UtilityBase);
+     }
+     return FALSE;
+ }
+@@ -260,9 +249,11 @@ static int Init(LIBBASETYPEPTR LowLevelBase)
+ static int Expunge(LIBBASETYPEPTR LowLevelBase)
+ {
+     D(bug("[lowlevel] %s()\n", __func__);)
++    if (!LowLevelInputClose(LowLevelBase))
++        return FALSE;
++
+     llSysReq_Cleanup(LowLevelBase);
+     LowLevelTimerClose(LowLevelBase);
+-    LowLevelInputClose(LowLevelBase);
+     if (LowLevelBase->ll_UtilityBase)
+         CloseLibrary(LowLevelBase->ll_UtilityBase);
+     return TRUE;
+diff --git a/workbench/libs/lowlevel/lowlevel_intern.h b/workbench/libs/lowlevel/lowlevel_intern.h
+index df6904aa..61581476 100644
+--- a/workbench/libs/lowlevel/lowlevel_intern.h
++++ b/workbench/libs/lowlevel/lowlevel_intern.h
+@@ -47,7 +47,6 @@ struct LowLevelBase
+     BPTR                        ll_SegList;
+ 
+     /* Input event handling ... */
+-    struct Library              *ll_InputBase;
+     struct Library              *ll_UtilityBase;
+     struct Interrupt        	*ll_InputHandler;
+     struct MsgPort          	*ll_InputMP;

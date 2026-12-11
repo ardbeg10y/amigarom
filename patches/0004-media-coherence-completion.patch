@@ -1,0 +1,86 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd32.c b/arch/m68k-amiga/devs/cd/cd32.c
+index 9f258938..3dec8e8c 100644
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -853,9 +853,17 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
+     do {
+         pending = (UWORD)~readw(AKIKO_CDPBX);
+         if (pending == 0) {
++            SetSignal(0, SIGF_SINGLE);
+             CD32_IntEnable(cu, AKIKO_CDINT_PBX);
+             cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
+-            Wait(SIGF_SINGLE);
++            while (pending == 0) {
++                Wait(SIGF_SINGLE);
++                pending = (UWORD)~readw(AKIKO_CDPBX);
++                /* RX notifications and timer replies share this signal.
++                 * A wake-up alone does not imply data DMA completion. */
++                if (pending || CheckIO((struct IORequest *)&cu->cu_CDBase->cb_TimerRequest))
++                    break;
++            }
+             cd32TimeoutEnd(cu);
+             CD32_IntDisable(cu, AKIKO_CDINT_PBX);
+             pending = (UWORD)~readw(AKIKO_CDPBX);
+diff --git a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+index abdb6b68..9e2800e8 100644
+--- a/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
++++ b/arch/m68k-amiga/devs/scsi_a3000/native_scsi.c
+@@ -26,9 +26,13 @@ static void wr(UBYTE reg, UBYTE value) { ASR = reg; DATA = value; }
+ static UBYTE rd(UBYTE reg) { ASR = reg; return DATA; }
+ static int wait_status(void)
+ {
+-    ULONG budget = 2000000;
+-    while (budget--)
++    ULONG budget = 20000000;
++    while (budget--) {
+         if (ASR & 0x80) return rd(0x17);
++        if (budget == 18000000)
++            bug("[A3000SCSI] completion pending after initial poll window\n");
++    }
++    bug("[A3000SCSI] controller completion timeout\n");
+     return -1;
+ }
+ 
+@@ -59,7 +63,11 @@ static LONG command(struct NativeSCSIBase *b, struct NativeSCSIUnit *u, const UB
+     DMAW(0x3e) = 0;
+     CacheClearU();
+     if (status == 0x42) return HFERR_SelTimeout;
+-    if (status != 0x16) return HFERR_Phase;
++    if (status != 0x16) {
++        bug("[A3000SCSI] target %lu LUN %lu command %02lx status %02lx phase %02lx\n",
++            (ULONG)u->target, (ULONG)u->lun, (ULONG)cdb[0], (ULONG)status, (ULONG)rd(0x10));
++        return status < 0 ? HFERR_SelTimeout : HFERR_Phase;
++    }
+     if (rd(0x0f) != 0) return HFERR_BadStatus;
+     return 0;
+ }
+diff --git a/rom/filesys/cdfs/bcache.c b/rom/filesys/cdfs/bcache.c
+index ba450e34..83361ebb 100644
+--- a/rom/filesys/cdfs/bcache.c
++++ b/rom/filesys/cdfs/bcache.c
+@@ -360,7 +360,7 @@ LONG BCache_Invalidate(struct BCache *bcache)
+         return ERROR_NO_DISK;
+ 
+     /* We have a disk - mark it as 'present' for this cache */
+-    bp->bp_ChangeNum = bp->bp_ChangeIdx;
++    bp->bp_ChangeIdx = bp->bp_ChangeNum;
+ 
+     /* Stir the RNG */
+     for (i = 0; i < (bp->bp_ChangeNum & 0xf); i++)
+diff --git a/rom/filesys/cdfs/cdfs.c b/rom/filesys/cdfs/cdfs.c
+index b553747d..7e93fec0 100644
+--- a/rom/filesys/cdfs/cdfs.c
++++ b/rom/filesys/cdfs/cdfs.c
+@@ -194,9 +194,10 @@ static struct CDFSVolume *CDFS_DevicePresent(struct CDFS *cdfs, struct CDFSDevic
+     } else
+         *res = DOSTRUE;
+ 
+-    if (*res != DOSTRUE && dev->cd_Volume) {
++    if (*res != DOSTRUE) {
+         D(bug("%s: Disk change detected, unmounting volume\n", __func__));
+-        CDFS_DeviceUnmount(cdfs, dev);
++        if (dev->cd_Volume)
++            CDFS_DeviceUnmount(cdfs, dev);
+         if (*res2 == RETURN_WARN) {
+             BCache_Invalidate(dev->cd_BCache);
+             *res2 = CDFS_DeviceMount(cdfs, dev);

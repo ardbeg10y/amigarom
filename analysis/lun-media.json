@@ -1,0 +1,38 @@
+[
+  {
+    "target": 0,
+    "lun": 0,
+    "unit": 0,
+    "controller": "scsi0",
+    "sectors": 32768,
+    "image": "/home/jsopanen/.cache/amigarom/lun-media/target-0-lun-0/native-test.hdf",
+    "sha256": "5c800e7a7442548028cf4733a0a179ce807dc7c4c9b10937ba78f488973ec632"
+  },
+  {
+    "target": 0,
+    "lun": 1,
+    "unit": 10,
+    "controller": "scsi0@1",
+    "sectors": 49152,
+    "image": "/home/jsopanen/.cache/amigarom/lun-media/target-0-lun-1/native-test.hdf",
+    "sha256": "0063e3e36a213def1a03eab0d38a23e1b663baa42f0ee56fa45c6227d8f0e4d5"
+  },
+  {
+    "target": 2,
+    "lun": 3,
+    "unit": 32,
+    "controller": "scsi2@3",
+    "sectors": 65536,
+    "image": "/home/jsopanen/.cache/amigarom/lun-media/target-2-lun-3/native-test.hdf",
+    "sha256": "f47c611cb02c30bc5f90b4ee2509e82bbabe945d26e5b0d78e541c99fcc5d072"
+  },
+  {
+    "target": 6,
+    "lun": 7,
+    "unit": 76,
+    "controller": "scsi6@7",
+    "sectors": 81920,
+    "image": "/home/jsopanen/.cache/amigarom/lun-media/target-6-lun-7/native-test.hdf",
+    "sha256": "475f872c505075fdd0665143087740712a1202a9a8b767c480720d2e3395dbd6"
+  }
+]

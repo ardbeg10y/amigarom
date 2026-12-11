@@ -1,0 +1,206 @@
+diff --git a/rom/graphics/allocbitmap.c b/rom/graphics/allocbitmap.c
+index 3f5ca933..16792572 100644
+--- a/rom/graphics/allocbitmap.c
++++ b/rom/graphics/allocbitmap.c
+@@ -150,6 +150,55 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+     return ok;
+ }
+ 
++#if defined(__mc68000__)
++static struct BitMap **planar_bucket(const struct BitMap *bitmap, struct GfxBase *GfxBase)
++{
++    return &PrivGBase(GfxBase)->planarBitMaps[((IPTR)bitmap >> 3) & (GFX_PLANAR_BUCKETS - 1)];
++}
++
++static struct BitMap **planar_next(struct BitMap *bitmap)
++{
++    struct HiddBitMapPlaneData *data = (APTR)&bitmap->Planes[HIDD_BM_EXTRAPLANES];
++
++    return &data->HBMPD_NextPlanar;
++}
++
++BOOL gfx_IsOwnedPlanarBitMap(const struct BitMap *bitmap, struct GfxBase *GfxBase)
++{
++    struct BitMap *entry;
++
++    Disable();
++    for (entry = *planar_bucket(bitmap, GfxBase);
++         entry && entry != bitmap; entry = *planar_next(entry))
++    {
++    }
++    Enable();
++    return entry != NULL;
++}
++
++void gfx_RegisterPlanarBitMap(struct BitMap *bitmap, struct GfxBase *GfxBase)
++{
++    struct BitMap **bucket = planar_bucket(bitmap, GfxBase);
++
++    Disable();
++    *planar_next(bitmap) = *bucket;
++    *bucket = bitmap;
++    Enable();
++}
++
++void gfx_UnregisterPlanarBitMap(struct BitMap *bitmap, struct GfxBase *GfxBase)
++{
++    struct BitMap **link = planar_bucket(bitmap, GfxBase);
++
++    Disable();
++    while (*link && *link != bitmap)
++        link = planar_next(*link);
++    if (*link)
++        *link = *planar_next(bitmap);
++    Enable();
++}
++#endif
++
+ /*****************************************************************************
+ 
+     NAME */
+@@ -471,7 +520,7 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+         SET_TAG(bm_tags, 9, TAG_DONE, 0);
+ 
+         /* Allocate an extra planes for HIDD bitmap info */
+-        nbm = AllocVec(sizeof(struct BitMap) + sizeof(PLANEPTR) * HIDD_BM_EXTRAPLANES, MEMF_ANY | MEMF_CLEAR);
++        nbm = AllocVec(sizeof(struct BitMap) + sizeof(struct HiddBitMapPlaneData), MEMF_ANY | MEMF_CLEAR);
+         D(bug("[AllocBitMap] Allocated bitmap structure: 0x%p\n", nbm));
+ 
+         if(nbm) {
+@@ -645,7 +694,10 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+                     /* Keep a standard planar bitmap recognizable to classic clients. */
+ #if defined(__mc68000__)
+                     if (pbm)
++                    {
++                        gfx_RegisterPlanarBitMap(nbm, GfxBase);
+                         nbm->Flags |= HIDD_BMF_CLASSIC_PLANAR;
++                    }
+                     else
+ #endif
+                         nbm->pad = HIDD_BM_PAD_MAGIC;
+diff --git a/rom/graphics/freebitmap.c b/rom/graphics/freebitmap.c
+index c2fc9bd8..fef96c68 100644
+--- a/rom/graphics/freebitmap.c
++++ b/rom/graphics/freebitmap.c
+@@ -81,6 +81,10 @@
+         if(bmobj)
+             OOP_DisposeObject(bmobj);
+ 
++#if defined(__mc68000__)
++        if (!bm->pad)
++            gfx_UnregisterPlanarBitMap(bm, GfxBase);
++#endif
+         FreeVec(bm);
+     } else {
+         ULONG plane;
+diff --git a/rom/graphics/getbitmapattr.c b/rom/graphics/getbitmapattr.c
+index 5e11b787..eb1102ae 100644
+--- a/rom/graphics/getbitmapattr.c
++++ b/rom/graphics/getbitmapattr.c
+@@ -84,6 +84,12 @@
+                                          BMF_STANDARD));
+         break;
+ 
++#if defined(__mc68000__)
++    case HIDD_BMA_OWNED_PLANAR:
++        retval = gfx_IsOwnedPlanarBitMap(bitmap, GfxBase);
++        break;
++#endif
++
+     default:
+         retval = 0;
+         break;
+diff --git a/rom/graphics/graphics_intern.h b/rom/graphics/graphics_intern.h
+index 8fd958d8..18daaa6d 100644
+--- a/rom/graphics/graphics_intern.h
++++ b/rom/graphics/graphics_intern.h
+@@ -232,6 +232,14 @@ struct gfxsoftrast_data {
+ #define DRIVERDATALIST_HASHSIZE 256
+ 
+ /* Internal GFXBase struct */
++#if defined(__mc68000__)
++#define GFX_PLANAR_BUCKETS 32
++
++BOOL gfx_IsOwnedPlanarBitMap(const struct BitMap *bitmap, struct GfxBase *GfxBase);
++void gfx_RegisterPlanarBitMap(struct BitMap *bitmap, struct GfxBase *GfxBase);
++void gfx_UnregisterPlanarBitMap(struct BitMap *bitmap, struct GfxBase *GfxBase);
++#endif
++
+ struct GfxBase_intern {
+     struct GfxBase 	 	gfxbase;
+ 
+@@ -296,6 +304,9 @@ struct GfxBase_intern {
+      */
+     struct MinList              alphapixtabs;
+     struct SignalSemaphore      alphapixtabs_sema;
++#if defined(__mc68000__)
++    struct BitMap *planarBitMaps[GFX_PLANAR_BUCKETS];
++#endif
+ };
+ 
+ struct AlphaPixTabNode
+diff --git a/rom/hidds/gfx/include/gfx.h b/rom/hidds/gfx/include/gfx.h
+index 60f9f30c..0680bd61 100644
+--- a/rom/hidds/gfx/include/gfx.h
++++ b/rom/hidds/gfx/include/gfx.h
+@@ -10,6 +10,10 @@
+ */
+ 
+ #include <graphics/gfx.h>
++#if defined(__mc68000__)
++#include <exec/execbase.h>
++#include <aros/libcall.h>
++#endif
+ #include <hidd/hidd.h>
+ #include <oop/oop.h>
+ #include <utility/utility.h>
+@@ -981,11 +985,35 @@ enum
+ /* How we hide HIDD bitmaps inside struct BitMap */
+ #define HIDD_BM_PAD_MAGIC        0x6148 /* 'Ah' - AROS HIDD */
+ #if defined(__mc68000__)
+-/* Keep the padding word zero for standard planar bitmaps. Some classic
+- * applications look at it before deciding how to release a bitmap. */
++/* A classic program can copy the public header. Confirm that an address
++ * belongs to graphics.library before accessing its private tail. */
+ #define HIDD_BMF_CLASSIC_PLANAR  (1U << 6)
+-#define IS_HIDD_BM(bitmap) ((bitmap)->pad == HIDD_BM_PAD_MAGIC || \
+-    (!(bitmap)->pad && ((bitmap)->Flags & HIDD_BMF_CLASSIC_PLANAR)))
++#define HIDD_BMA_OWNED_PLANAR    0x41524850UL
++
++static inline BOOL IsHiddBitMap(const struct BitMap *bitmap)
++{
++    struct ExecBase *exec;
++    struct Library *graphics;
++
++    if (bitmap->pad == HIDD_BM_PAD_MAGIC)
++        return TRUE;
++    if (bitmap->pad || !(bitmap->Flags & HIDD_BMF_CLASSIC_PLANAR))
++        return FALSE;
++
++    exec = *(struct ExecBase *volatile *)4;
++    graphics = (struct Library *)AROS_LC2(struct Node *, FindName,
++        AROS_LCA(struct List *, &exec->LibList, A0),
++        AROS_LCA(CONST_STRPTR, "graphics.library", A1),
++        struct ExecBase *, exec, 46, Exec);
++    if (!graphics)
++        return FALSE;
++
++    return AROS_LC2(IPTR, GetBitMapAttr,
++        AROS_LCA(const struct BitMap *, bitmap, A0),
++        AROS_LCA(ULONG, HIDD_BMA_OWNED_PLANAR, D1),
++        struct Library *, graphics, 160, Graphics) != 0;
++}
++#define IS_HIDD_BM(bitmap) IsHiddBitMap(bitmap)
+ #else
+ #define IS_HIDD_BM(bitmap) ((bitmap)->pad == HIDD_BM_PAD_MAGIC)
+ #endif
+@@ -1001,6 +1029,9 @@ struct HiddBitMapPlaneData
+     STACKED LONG HBMPD_RealDepth;
+     STACKED ULONG HBMPD_Flags;
+     STACKED HIDDT_ModeID HBMPD_HiddMode;
++#if defined(__mc68000__)
++    STACKED struct BitMap *HBMPD_NextPlanar;
++#endif
+ };
+ 
+ #define HIDD_BM_OBJ(bitmap)       (((struct HiddBitMapPlaneData *)&(bitmap)->Planes[HIDD_BM_EXTRAPLANES])->HBMPD_Object)

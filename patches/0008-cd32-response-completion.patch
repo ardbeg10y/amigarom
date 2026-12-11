@@ -1,0 +1,43 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd32.c b/arch/m68k-amiga/devs/cd/cd32.c
+index 82d31ff7..80dbfa42 100644
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -596,6 +596,22 @@ static LONG CD32_Cmd(struct CD32Unit *cu, UBYTE *cmd, LONG cmd_len, UBYTE *resp,
+         RxTail = readb(AKIKO_CDRXINX);
+         D(bug("%s: RxHead=%02x RxTail=%02x\n", __func__, RxHead, RxTail));
+ 
++        /* Signals are shared with sector DMA and the timer. A wake-up may
++         * arrive before this command's complete response, including while
++         * only its header byte has reached the receive ring. */
++        {
++            UBYTE available = RxTail - RxHead;
++            UBYTE length = CD32_ResponseLength[cu->cu_Misc->Response[RxHead] & 15];
++            if (!available || (length && available < length + 1)) {
++                if (CheckIO((struct IORequest *)&cu->cu_CDBase->cb_TimerRequest)) {
++                    bug("[CD32] command %02lx response timeout\n", (ULONG)cmd[0]);
++                    err = CDERR_NotSpecified;
++                    goto out;
++                }
++                continue;
++            }
++        }
++
+         if (cu->cu_Misc->Response[RxHead] == cmd[0])
+             break;
+ 
+@@ -613,6 +629,7 @@ static LONG CD32_Cmd(struct CD32Unit *cu, UBYTE *cmd, LONG cmd_len, UBYTE *resp,
+         D(bug(" (%02x)\n", csum));
+ 
+         if (csum != 0xff) {
++            bug("[CD32] unexpected response checksum %02lx\n", (ULONG)csum);
+             D(bug("%s: Checksum failed on RX\n", __func__));
+             err = CDERR_NotSpecified;
+             goto out;
+@@ -658,6 +675,7 @@ static LONG CD32_Cmd(struct CD32Unit *cu, UBYTE *cmd, LONG cmd_len, UBYTE *resp,
+     D(bug("(%02x)\n", csum));
+ 
+     if (csum != 0xff) {
++        bug("[CD32] command response checksum %02lx\n", (ULONG)csum);
+         D(bug("%s: Checksum failed on RX\n", __func__));
+         err = CDERR_NotSpecified;
+         goto out;

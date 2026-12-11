@@ -1,0 +1,26 @@
+[
+  {
+    "file": "/home/jsopanen/.cache/amigarom/audio-media-v4/disc-A.cue",
+    "sha256": "003c6bc869217a51db50d1ba5483822a5913c7ba946e0e7d969eaf3edb8f0506"
+  },
+  {
+    "file": "/home/jsopanen/.cache/amigarom/audio-media-v4/disc-A.iso",
+    "sha256": "1e54f00178ab72d5fbb0ed51867234a46b081a42d3ff88a44100e26e478acd5b"
+  },
+  {
+    "file": "/home/jsopanen/.cache/amigarom/audio-media-v4/disc-B.cue",
+    "sha256": "69b155ba25c86ffc2abfaddedf9e30f1595d77b08c3fcbe68c94126319791d47"
+  },
+  {
+    "file": "/home/jsopanen/.cache/amigarom/audio-media-v4/disc-B.iso",
+    "sha256": "40df690df6419684b577d5ffefce04effa4c5b77db1e9de0f9dfc715b84bc5ab"
+  },
+  {
+    "file": "/home/jsopanen/.cache/amigarom/audio-media-v4/tone-A.wav",
+    "sha256": "44083a1deb40f5f3fa74199f5543b5d28b8f4ae79ed6450b04736cfbdadec9ed"
+  },
+  {
+    "file": "/home/jsopanen/.cache/amigarom/audio-media-v4/tone-B.wav",
+    "sha256": "ffa97cb2dd9bcc7de39765180fd629f2ccc32fbb81cedaa1ff81ea96542b6ab0"
+  }
+]

@@ -1,0 +1,45 @@
+{
+  "source_sha256": "e196245c28103a1914a5bbeaba54506273ab2c8968edc8405801fbc134e79f72",
+  "fixtures": [
+    {
+      "name": "wd",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/storage-recovery-media-v2/wd/rdb/native-test.hdf",
+      "sha256": "8c9fc199a535e9ec59ad6347ccf5e0eec7ae24564a23e4f9a6e037ece49c4eb5"
+    },
+    {
+      "name": "wd-lun1",
+      "device": "scsi_a3000.device",
+      "unit": 10,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/storage-recovery-media-v2/wd-lun1/rdb/native-test.hdf",
+      "sha256": "42b49099d2bdaee5833f0da5d706c76e1708684172c6e7bcc93f878e22ad92b5"
+    },
+    {
+      "name": "ncr",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "control": false,
+      "image": "/home/jsopanen/.cache/amigarom/storage-recovery-media-v2/ncr/rdb/native-test.hdf",
+      "sha256": "e969ddc4e897bd49527565b4f9e144a155f2b46d92b40a24a0c2c51f8332e3fb"
+    },
+    {
+      "name": "wd-control",
+      "device": "scsi_a3000.device",
+      "unit": 0,
+      "control": true,
+      "image": "/home/jsopanen/.cache/amigarom/storage-recovery-media-v2/wd-control/rdb/native-test.hdf",
+      "sha256": "532a0bc012630ecf95be82313f2c4f2e4c61d3482f43cbbd4086530c71084e2a"
+    },
+    {
+      "name": "ncr-control",
+      "device": "scsi_a4000t.device",
+      "unit": 0,
+      "control": true,
+      "image": "/home/jsopanen/.cache/amigarom/storage-recovery-media-v2/ncr-control/rdb/native-test.hdf",
+      "sha256": "aa713da65930410a477b4c2a35fd939d942fefa2641e9daa99e0dfbf33f229da"
+    }
+  ]
+}

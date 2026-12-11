@@ -1,0 +1,230 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd32.c b/arch/m68k-amiga/devs/cd/cd32.c
+index 80dbfa42..d914c75f 100644
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -481,26 +481,19 @@ static VOID CD32_ArmAsyncResponse(struct CD32Unit *cu)
+ 
+ static VOID CD32_DrainAsyncResponse(struct CD32Unit *cu)
+ {
+-    UBYTE RxHead = cu->cu_RxHead;
+-    UBYTE RxTail = readb(AKIKO_CDRXINX);
+-    UBYTE csum = 0;
+-
+-    if (RxHead == RxTail)
+-        return;
+-
+-    while (RxHead != RxTail)
+-        csum += cu->cu_Misc->Response[RxHead++];
+-
+-    if (csum == 0xff) {
+-        if (!CD32_HandleUnsolicited(cu, cu->cu_RxHead))
+-            D(bug("%s: unexpected packet 0x%02x\n", __func__,
+-                cu->cu_Misc->Response[cu->cu_RxHead]));
+-    } else if (cu->cu_PlayRequest != NULL) {
+-        cu->cu_PlayError = CDERR_NotSpecified;
+-        cu->cu_PlayDone = TRUE;
++    UBYTE tail = readb(AKIKO_CDRXINX);
++    while (cu->cu_RxHead != tail) {
++        UBYTE head = cu->cu_RxHead, cursor = head, sum = 0;
++        UBYTE length = CD32_ResponseLength[cu->cu_Misc->Response[head] & 15];
++        ULONG i;
++        if (!length || (UBYTE)(tail - head) < length + 1) break;
++        for (i = 0; i < length + 1; i++) sum += cu->cu_Misc->Response[cursor++];
++        if (sum == 0xff) CD32_HandleUnsolicited(cu, head);
++        else if (cu->cu_PlayRequest) {
++            cu->cu_PlayError = CDERR_NotSpecified; cu->cu_PlayDone = TRUE;
++        }
++        cu->cu_RxHead = cursor;
+     }
+-
+-    cu->cu_RxHead = RxTail;
+ }
+ 
+ /* Command/response timeout, in milliseconds. Unsolicited traffic
+@@ -543,148 +536,60 @@ static VOID cd32TimeoutEnd(struct CD32Unit *cu)
+ 
+ static LONG CD32_Cmd(struct CD32Unit *cu, UBYTE *cmd, LONG cmd_len, UBYTE *resp, LONG resp_len)
+ {
+-    UBYTE csum, RxTail;
+-    LONG err;
++    UBYTE sum = 0;
++    LONG err = CDERR_NotSpecified;
+     int i;
+-
+-    cu->cu_Sequence++;
+-    if (cu->cu_Sequence >= 16)
+-        cu->cu_Sequence = 1;
+-
+-    cmd[0] = (cmd[0] & 0xf) | (cu->cu_Sequence << 4);
+-
+-    csum = 0;
++    CD32_DrainAsyncResponse(cu);
++    if (++cu->cu_Sequence >= 16) cu->cu_Sequence = 1;
++    cmd[0] = (cmd[0] & 15) | (cu->cu_Sequence << 4);
+     for (i = 0; i < cmd_len; i++) {
+-        /* NOTE: We are relying on the fact that cu_TxHead is a
+-         *       UBYTE, so that it wraps at 0x100
+-         */
+-        cu->cu_Misc->Command[cu->cu_TxHead++] = cmd[i];
+-        csum += cmd[i];
++        cu->cu_Misc->Command[cu->cu_TxHead++] = cmd[i]; sum += cmd[i];
+     }
+-
+-    cu->cu_Misc->Command[cu->cu_TxHead++] = ~csum;
+-
+-    /* CDINTREQ completion bits stay latched until the matching index
+-     * register is written: CDRXCMP clears RXDMADONE, CDTXCMP clears
+-     * TXDMADONE. Clear the previous command's stale latches before
+-     * enabling their interrupts - enabling on top of a stale latch
+-     * fires the handler at once, which disables RXDMA again and
+-     * consumes the completion signal before this command has run.
+-     */
++    cu->cu_Misc->Command[cu->cu_TxHead++] = ~sum;
+     SetSignal(0, SIGF_SINGLE);
+-    writeb((cu->cu_RxHead + 1) & 0xff, AKIKO_CDRXCMP);
++    writeb(cu->cu_RxHead + 1, AKIKO_CDRXCMP);
+     writeb(cu->cu_TxHead, AKIKO_CDTXCMP);
+     CD32_IntEnable(cu, AKIKO_CDINT_RXDMA | AKIKO_CDINT_TXDMA);
+-
+-    /* Let the transfers run; this triggers the command */
+-    /* Command exchanges reset the data DMA window, but registered frame
+-     * listeners still need subcode DMA during the ensuing audio playback. */
+     writel(AKIKO_CDFLAG_TXD | AKIKO_CDFLAG_RXD | AKIKO_CDFLAG_CAS |
+         AKIKO_CDFLAG_PBX | AKIKO_CDFLAG_MSB |
+-        (IsListEmpty((struct List *)&cu->cu_FrameInts) ? 0 : AKIKO_CDFLAG_SUBCODE),
+-        AKIKO_CDFLAG);
+-
++        (IsListEmpty((struct List *)&cu->cu_FrameInts) ? 0 : AKIKO_CDFLAG_SUBCODE), AKIKO_CDFLAG);
+     cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
+-
+     for (;;) {
+-        UBYTE RxHead = cu->cu_RxHead;
+-
+-        D(bug("%s: %02x Wait...\n", __func__, cmd[0]));
+-        Wait(SIGF_SINGLE);
+-        D(bug("%s: %02x Waited.\n", __func__, cmd[0]));
+-
+-        RxTail = readb(AKIKO_CDRXINX);
+-        D(bug("%s: RxHead=%02x RxTail=%02x\n", __func__, RxHead, RxTail));
+-
+-        /* Signals are shared with sector DMA and the timer. A wake-up may
+-         * arrive before this command's complete response, including while
+-         * only its header byte has reached the receive ring. */
+-        {
+-            UBYTE available = RxTail - RxHead;
+-            UBYTE length = CD32_ResponseLength[cu->cu_Misc->Response[RxHead] & 15];
+-            if (!available || (length && available < length + 1)) {
+-                if (CheckIO((struct IORequest *)&cu->cu_CDBase->cb_TimerRequest)) {
+-                    bug("[CD32] command %02lx response timeout\n", (ULONG)cmd[0]);
+-                    err = CDERR_NotSpecified;
+-                    goto out;
+-                }
+-                continue;
++        UBYTE head = cu->cu_RxHead, tail = readb(AKIKO_CDRXINX);
++        UBYTE available = tail - head;
++        UBYTE length = available ? CD32_ResponseLength[cu->cu_Misc->Response[head] & 15] : 0;
++        if (available && length && available >= length + 1) {
++            UBYTE cursor = head;
++            sum = 0;
++            for (i = 0; i < length + 1; i++) sum += cu->cu_Misc->Response[cursor++];
++            if (sum != 0xff) {
++                bug("[CD32] invalid packet checksum %02lx\n", (ULONG)sum);
++                cu->cu_RxHead = cursor;
++                break;
+             }
++            /* Checksum and consume exactly one packet. Other notifications
++             * or a matching reply can already follow it in the same ring. */
++            if (cu->cu_Misc->Response[head] == cmd[0]) {
++                for (i = 0; i < length && i < resp_len; i++)
++                    resp[i] = cu->cu_Misc->Response[head++];
++                cu->cu_RxHead = cursor;
++                err = 0;
++                break;
++            }
++            CD32_HandleUnsolicited(cu, head);
++            cu->cu_RxHead = cursor;
++            continue;
+         }
+-
+-        if (cu->cu_Misc->Response[RxHead] == cmd[0])
++        if (CheckIO((struct IORequest *)&cu->cu_CDBase->cb_TimerRequest)) {
++            bug("[CD32] command %02lx response timeout\n", (ULONG)cmd[0]);
+             break;
+-
+-        D(bug("%s: Found unexpected: 0x%02x (%d)\n", __func__, cu->cu_Misc->Response[RxHead], (RxTail + 256 - RxHead) & 0xff));
+-
+-        csum = 0;
+-        while (RxHead != RxTail) {
+-            /* NOTE: We are relying on the fact that cu_RxHead is a
+-             *       UBYTE, so that it wraps at 0x100
+-             */
+-            UBYTE val = cu->cu_Misc->Response[RxHead++];
+-            D(bug("%02x ", val));
+-            csum += val;
+         }
+-        D(bug(" (%02x)\n", csum));
+-
+-        if (csum != 0xff) {
+-            bug("[CD32] unexpected response checksum %02lx\n", (ULONG)csum);
+-            D(bug("%s: Checksum failed on RX\n", __func__));
+-            err = CDERR_NotSpecified;
+-            goto out;
+-        }
+-
+-        RxHead = cu->cu_RxHead;
+-        cu->cu_RxHead = RxTail;
+-
+-        if (!CD32_HandleUnsolicited(cu, RxHead)) {
+-            /* Anything else that passed the checksum is drive chatter
+-             * this driver does not know; skip it and keep waiting.
+-             * Aborting the in-flight command here desynchronises the
+-             * whole exchange one packet late, permanently - every
+-             * later command then errors on its predecessor's reply.
+-             */
+-            D(bug("%s: skipping unexpected packet 0x%02x\n", __func__,
+-                  cu->cu_Misc->Response[RxHead]));
+-        }
+-
+-        /* Re-open the receive window and re-enable RXDMA for the next
+-         * response; the interrupt handler disabled RXDMA when it
+-         * signalled this one.
+-         */
+-        writeb((RxTail + 1) & 0xff, AKIKO_CDRXCMP);
++        /* Header/complete-packet comparators advance with the consumed head.
++         * Ignore shared-signal wakeups until a complete packet is available. */
++        writeb(head + (available && length ? length + 1 : 1), AKIKO_CDRXCMP);
+         CD32_IntEnable(cu, AKIKO_CDINT_RXDMA);
++        Wait(SIGF_SINGLE);
+     }
+-
+-    D(bug("%s: Found expected: 0x%02x (%d)\n", __func__, cu->cu_Misc->Response[cu->cu_RxHead], (RxTail + 256 - cu->cu_RxHead) & 0xff));
+-
+-    csum = 0;
+-    while (cu->cu_RxHead != RxTail) {
+-        /* NOTE: We are relying on the fact that cu_RxHead is a
+-         *       UBYTE, so that it wraps at 0x100
+-         */
+-        UBYTE val = cu->cu_Misc->Response[cu->cu_RxHead++];
+-        D(bug("%02x ", val));
+-        if (resp_len > 0) {
+-            *(resp++) = val;
+-            resp_len--;
+-        }
+-        csum += val;
+-    }
+-    D(bug("(%02x)\n", csum));
+-
+-    if (csum != 0xff) {
+-        bug("[CD32] command response checksum %02lx\n", (ULONG)csum);
+-        D(bug("%s: Checksum failed on RX\n", __func__));
+-        err = CDERR_NotSpecified;
+-        goto out;
+-    }
+-
+-    D(bug("%s:  -- RXHead %2x --\n", __func__, cu->cu_RxHead));
+-
+-    err = 0;
+-out:
+     cd32TimeoutEnd(cu);
+     return err;
+ }

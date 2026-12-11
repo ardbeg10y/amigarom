@@ -1,0 +1,60 @@
+diff --git a/src/a2091.cpp b/src/a2091.cpp
+index 328719f..c9114e9 100644
+--- a/src/a2091.cpp
++++ b/src/a2091.cpp
+@@ -1319,6 +1319,7 @@ static void wd_cmd_sel (struct wd_chip_state *wd, struct wd_state *wds, bool atn
+ 
+ static void wd_cmd_reset (struct wd_chip_state *wd, bool irq)
+ {
++	if(amigarom_storage_enabled()) write_log("STORAGE_CONTROLLER kind=wd event=reset\n");
+ 	int i;
+ 
+ #if WD33C93_DEBUG > 0
+diff --git a/src/hardfile.cpp b/src/hardfile.cpp
+index 05d2e98..be5ea26 100644
+--- a/src/hardfile.cpp
++++ b/src/hardfile.cpp
+@@ -67,10 +67,14 @@ int amigarom_storage_fault(hardfiledata *hfd,const uae_u8 *cdb,bool controller)
+         case 37:kind=AROS_FAULT_SHORT;break;
+         case 38:kind=AROS_FAULT_RESET;break;
+         case 39:kind=AROS_FAULT_TIMEOUT;break;
++        case 42:kind=AROS_FAULT_UA;break;
++        case 43:kind=AROS_FAULT_READY;break;
+         }
+     } else if(cmd==0x2a) {
+         if(lba==40) kind=AROS_FAULT_UA;
+         if(lba==48) kind=AROS_FAULT_MEDIUM;
++        if(lba==41) kind=AROS_FAULT_PHASE;
++        if(lba==44) kind=AROS_FAULT_TIMEOUT;
+     }
+     bool transport=kind>=AROS_FAULT_SELECT && kind<=AROS_FAULT_TIMEOUT;
+     if(cmd!=0x35 && (!kind || controller!=transport)) return 0;
+@@ -83,7 +87,7 @@ int amigarom_storage_fault(hardfiledata *hfd,const uae_u8 *cdb,bool controller)
+         lba=56;
+     }
+     unsigned key=cmd*256+lba;
+-    bool permanent=(cmd==0x28 && (lba==35 || lba==45)) || (cmd==0x2a && lba==48);
++    bool permanent=(cmd==0x28 && (lba==35 || lba==42 || lba==43 || lba==45)) || (cmd==0x2a && lba==48);
+     if(!permanent && !state.used.insert(key).second) return 0;
+     aros_storage_log(hfd,"inject",lba,kind);
+     return kind;
+diff --git a/src/qemuvga/lsi53c710.cpp b/src/qemuvga/lsi53c710.cpp
+index 3edf293..9951c4d 100644
+--- a/src/qemuvga/lsi53c710.cpp
++++ b/src/qemuvga/lsi53c710.cpp
+@@ -1836,6 +1836,7 @@ static void lsi_reg_writeb(LSIState710 *s, int offset, uint8_t val)
+ 	case 0x21: /* ISTAT */
+         s->istat = (s->istat & 0x0f) | (val & 0xf0);
+         if (val & LSI_ISTAT_ABRT) {
++            if(amigarom_storage_enabled()) write_log("STORAGE_CONTROLLER kind=ncr event=abort\n");
+             if(s->current) scsi710_req_cancel(s->current->req);
+             lsi_request *queued,*next;
+             QTAILQ_FOREACH_SAFE(queued,&s->queue,next,next) {
+@@ -1851,6 +1852,7 @@ static void lsi_reg_writeb(LSIState710 *s, int offset, uint8_t val)
+             lsi_execute_script(s);
+         }
+         if (val & LSI_ISTAT_RST) {
++            if(amigarom_storage_enabled()) write_log("STORAGE_CONTROLLER kind=ncr event=reset\n");
+ 		    lsi_soft_reset(s);
+         }
+         break;

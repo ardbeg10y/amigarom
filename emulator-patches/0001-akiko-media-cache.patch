@@ -1,0 +1,30 @@
+diff --git a/src/akiko.cpp b/src/akiko.cpp
+index fb94d3c..7d79961 100644
+--- a/src/akiko.cpp
++++ b/src/akiko.cpp
+@@ -1269,6 +1269,11 @@ static void *akiko_thread (void *null)
+ 			if (media < 0) {
+ 				write_log (_T("CD32: device unit %d lost\n"), unitnum);
+ 				media = lastmediastate = cdrom_disk = 0;
++				uae_sem_wait (&akiko_sem);
++				sector_buffer_sector_1 = sector_buffer_sector_2 = -1;
++				memset (sector_buffer_info_1, 0, SECTOR_BUFFER_SIZE);
++				memset (sector_buffer_info_2, 0, SECTOR_BUFFER_SIZE);
++				uae_sem_post (&akiko_sem);
+ 				mediachanged = 1;
+ 				cdaudiostop_do ();
+ 			} else if (media != lastmediastate) {
+@@ -1280,6 +1285,13 @@ static void *akiko_thread (void *null)
+ 				} else {
+ 					write_log (_T("CD32: media changed = %d\n"), media);
+ 					lastmediastate = cdrom_disk = media;
++					/* Cached sectors belong to the previous medium, even when
++					 * the replacement has identical track geometry and LBAs. */
++					uae_sem_wait (&akiko_sem);
++					sector_buffer_sector_1 = sector_buffer_sector_2 = -1;
++					memset (sector_buffer_info_1, 0, SECTOR_BUFFER_SIZE);
++					memset (sector_buffer_info_2, 0, SECTOR_BUFFER_SIZE);
++					uae_sem_post (&akiko_sem);
+ 					mediachanged = 1;
+ 					cdaudiostop_do ();
+ 				}

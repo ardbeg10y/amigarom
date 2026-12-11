@@ -1,0 +1,15 @@
+diff --git a/arch/m68k-amiga/boot/start.c b/arch/m68k-amiga/boot/start.c
+index 1969866f..448b905b 100644
+--- a/arch/m68k-amiga/boot/start.c
++++ b/arch/m68k-amiga/boot/start.c
+@@ -922,6 +922,10 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
+     krnCreateROMHeader("Kickstart ROM", (APTR)0x00f80000, (APTR)0x00ffffff);
+     krnCreateROMHeader("Kickstart ROM", (APTR)0x00e00000, (APTR)0x00e7ffff);
+ 
++    /* Set MaxLocMem from the initial Chip RAM bank (membanks[0..1]); MaxExtMem stays 0 unless Slow RAM is present. */
++    if (membanks[0] < 0x00200000 && membanks[1])
++        SysBase->MaxLocMem = (membanks[1] + 0xffff) & 0xffff0000;
++
+     /* Add remaining memory regions */
+     for (i = 2; membanks[i + 1]; i += 2) {
+         IPTR  addr = membanks[i];

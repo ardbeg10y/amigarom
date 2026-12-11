@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-21",
+  "milestone": "r23 first-save and failed-barrier validation",
+  "rom_banks_reused_from": "artifacts/prefs-r21",
+  "rom_banks": {
+    "aros-amiga-m68k-rom.bin": "1f64b1d00d6f1f590c9ca6ddefa4c5c88af768a25dff403058ba752c389c5e03",
+    "aros-amiga-m68k-ext.bin": "5ca956db377d997b58a33c69c78bd1344e119cdf732653ddc9275377cc594980"
+  },
+  "binary": "SCSIPrefs",
+  "binary_sha256": "030866585b597b4dc1df8401efca7c26ae39ae6156868f469ff618c7ade20f7a",
+  "source_files": {
+    "scsi_prefs.c": "8659eaedbca80ddba93ebbfdff53a422c7d5cc46c566a49582f33a529b0b3604",
+    "native_scsi_deadlines.h": "551a7a3fa4e78e086d34d22d104bd7b9076ee94f45c467f175910450ce336fe5"
+  },
+  "source_license": "Original utility MIT; ABI header APL 1.1; linked AROS runtime retains upstream licenses.",
+  "recipe": "tools/prepare_prefs_failure_media.py; tools/package_prefs_failures.py",
+  "fault_injection": "Test binary only: before/after failure returns and reserved-sector drive-failure arming. No test binary in release."
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "target": 0,
+    "image": "/home/jsopanen/.cache/amigarom/multi-scsi-media/target-0.hdf",
+    "sha256": "1460146df994de9a46db92104e8c77223ee43be567e941200901ee1fbba25c02"
+  },
+  {
+    "target": 2,
+    "image": "/home/jsopanen/.cache/amigarom/multi-scsi-media/target-2.hdf",
+    "sha256": "80eafe6ea69bd10e223248a5ca57d9d0973ca4c9387206838e0e1eceeb4c34ff"
+  },
+  {
+    "target": 5,
+    "image": "/home/jsopanen/.cache/amigarom/multi-scsi-media/target-5.hdf",
+    "sha256": "a69407a19a445ed7b1718a9be8746bc7301be9913fec561f9e9eac3f8eefc530"
+  },
+  {
+    "target": 6,
+    "image": "/home/jsopanen/.cache/amigarom/multi-scsi-media/target-6.hdf",
+    "sha256": "f961b52b64c87ef22f0c5c8da4438ebbaece84e0f6846053c146384cda6fa943"
+  }
+]

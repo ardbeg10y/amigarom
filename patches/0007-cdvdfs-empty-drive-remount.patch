@@ -1,0 +1,27 @@
+diff --git a/rom/filesys/CDVDFS/src/device.c b/rom/filesys/CDVDFS/src/device.c
+index 81eed21c..3224a3e4 100644
+--- a/rom/filesys/CDVDFS/src/device.c
++++ b/rom/filesys/CDVDFS/src/device.c
+@@ -517,6 +517,14 @@ UBYTE   notdone = 1;
+                         packet->dp_Arg3,
+                         typetostr(packet->dp_Type)
+                 ));
++                /* New path lookups must probe before the empty-volume gate:
++                 * a replacement can arrive between periodic disk checks. */
++                if (global->g_cd && !global->g_inhibited &&
++                    (packet->dp_Type == ACTION_FINDINPUT ||
++                     packet->dp_Type == ACTION_FINDUPDATE ||
++                     packet->dp_Type == ACTION_LOCATE_OBJECT ||
++                     packet->dp_Type == ACTION_DISK_INFO))
++                    Mount_Check(global);
+                 if (!global->g_cd)
+                 {
+                         switch (packet->dp_Type)
+@@ -1578,6 +1586,7 @@ int Mount_Check (struct CDVDBase *global)
+ 
+         D(bug("[CDVDFS]\tDrive ready, mounting disc\n"));
+         global->g_disk_inserted = TRUE;
++        Clear_Sector_Buffers(global->g_cd);
+         Mount (global);
+         if (!global->DevList)
+             return ERROR_NO_DISK;

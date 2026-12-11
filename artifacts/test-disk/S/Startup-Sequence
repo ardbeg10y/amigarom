@@ -1,0 +1,16 @@
+Echo "AMIGAROM_BOOT" >>SYS:boot-count.txt
+Echo "AMIGAROM: running Exec/DOS/timer smoke checks"
+Stack 32768
+SYS:C/GuestSmoke
+If WARN
+  Echo "AMIGAROM: GUEST TEST FAILED"
+Else
+  Echo "AMIGAROM: GUEST TEST PASSED"
+EndIf
+SYS:C/GuestCpuAccel
+If WARN
+  Echo "AMIGAROM: CPU/ACCEL TEST FAILED"
+Else
+  Echo "AMIGAROM: CPU/ACCEL TEST PASSED"
+EndIf
+Echo "Review SYS:smoke-results.txt for individual checks."

@@ -1,0 +1,68 @@
+diff --git a/rom/exec/addtask.c b/rom/exec/addtask.c
+index 40bdfae4..94ef8156 100644
+--- a/rom/exec/addtask.c
++++ b/rom/exec/addtask.c
+@@ -83,7 +83,63 @@
+     
+     DADDTASK("AddTask (0x%p (\"%s\"), 0x%p, 0x%p)", task, task->tc_Node.ln_Name, initialPC, finalPC);
+ 
++#ifdef __mc68000
++    /* An unprimed, task-owned classic stack can be supplemented without
++     * moving caller data. Display and filesystem calls use more stack on
++     * AROS than the small stacks that many classic tasks start with. */
++    APTR lower = task->tc_SPLower;
++    APTR upper = task->tc_SPUpper;
++    struct MemList *extra = NULL;
++
++    if ((task->tc_Node.ln_Type == NT_TASK || !task->tc_Node.ln_Type) &&
++        lower && (IPTR)upper > (IPTR)lower && task->tc_SPReg == upper &&
++        (IPTR)upper - (IPTR)lower < 4096 && task->tc_MemEntry.lh_Head)
++    {
++        struct MemList *owned;
++        ForeachNode(&task->tc_MemEntry, owned)
++        {
++            UWORD index;
++
++            for (index = 0; index < owned->ml_NumEntries; index++)
++            {
++                IPTR start = (IPTR)owned->ml_ME[index].me_Addr;
++                IPTR length = owned->ml_ME[index].me_Length;
++
++                if ((IPTR)lower >= start && (IPTR)upper - start <= length)
++                    break;
++            }
++            if (index < owned->ml_NumEntries)
++            {
++                struct MemList request = {
++                    .ml_NumEntries = 1,
++                    .ml_ME = {{.me_Reqs = MEMF_PUBLIC, .me_Length = 8192}}
++                };
++
++                extra = AllocEntry(&request);
++                if (!AROS_CHECK_ALLOCENTRY(extra))
++                    return NULL;
++
++                task->tc_SPLower = extra->ml_ME[0].me_Addr;
++                task->tc_SPUpper = (UBYTE *)task->tc_SPLower + extra->ml_ME[0].me_Length;
++                task->tc_SPReg = task->tc_SPUpper;
++                AddTail(&task->tc_MemEntry, &extra->ml_Node);
++                break;
++            }
++        }
++    }
++#endif
++
+     t = NewAddTask(task, initialPC, finalPC, NULL);
++#ifdef __mc68000
++    if (!t && extra)
++    {
++        Remove(&extra->ml_Node);
++        FreeEntry(extra);
++        task->tc_SPLower = lower;
++        task->tc_SPUpper = upper;
++        task->tc_SPReg = upper;
++    }
++#endif
+ 
+     ReturnPtr ("AddTask", struct Task *, t);
+     

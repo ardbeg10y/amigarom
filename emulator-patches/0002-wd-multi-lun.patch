@@ -1,0 +1,171 @@
+diff --git a/src/a2091.cpp b/src/a2091.cpp
+index e24db1f..f98d2c7 100644
+--- a/src/a2091.cpp
++++ b/src/a2091.cpp
+@@ -283,7 +283,7 @@ static void freencrunit(struct wd_state *wd)
+ 			scsi_units[i] = NULL;
+ 		}
+ 	}
+-	scsi_freenative(wd->scsis, MAX_SCSI_UNITS);
++	scsi_freenative(wd->scsis, 8 + 2 + 7 * 8);
+ 	xfree (wd->rom);
+ 	wd->rom = NULL;
+ 	if (wd->self_ptr)
+@@ -988,6 +988,21 @@ static bool wd_do_transfer_in (struct wd_chip_state *wd, struct scsi_data *scsi,
+ 	return true;
+ }
+ 
++static struct scsi_data *wd_addressed_lun(struct wd_state *wds, struct wd_chip_state *wd)
++{
++	int target = wd->wdregs[WD_DESTINATION_ID] & 7;
++	int lun = wd->wdregs[WD_TARGET_LUN] & 7;
++	int slot = lun ? 10 + (lun - 1) * 8 + target : target;
++	if (wds->scsis[slot]) return wds->scsis[slot];
++	/* A target still responds to selection when the requested LUN is
++	 * absent. Its block backend returns INVALID LUN without any data I/O. */
++	if (wds->scsis[target]) return wds->scsis[target];
++	for (int other = 1; other < 8; other++)
++		if (wds->scsis[10 + (other - 1) * 8 + target])
++			return wds->scsis[10 + (other - 1) * 8 + target];
++	return NULL;
++}
++
+ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, bool atn)
+ {
+ 	int i, tmp_tc;
+@@ -996,7 +1011,7 @@ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, boo
+ 
+ 	wd->wd_data_avail = 0;
+ 	tmp_tc = gettc (wd);
+-	scsi = wd->scsi = wds->scsis[wd->wdregs[WD_DESTINATION_ID] & 7];
++	scsi = wd->scsi = wd_addressed_lun(wds, wd);
+ 	if (!scsi) {
+ 		set_status (wd, CSR_TIMEOUT, 0);
+ 		wd->wdregs[WD_COMMAND_PHASE] = 0x00;
+@@ -1007,7 +1022,7 @@ static void wd_cmd_sel_xfer (struct wd_chip_state *wd, struct wd_state *wds, boo
+ 		return;
+ 	}
+ 	if (!wd->wd_selected) {
+-		scsi->message[0] = 0x80;
++		scsi->message[0] = 0x80 | (wd->wdregs[WD_TARGET_LUN] & 7);
+ 		wd->wd_selected = true;
+ 		wd->wdregs[WD_COMMAND_PHASE] = 0x10;
+ 	}
+@@ -1270,7 +1285,7 @@ static void wd_cmd_sel (struct wd_chip_state *wd, struct wd_state *wds, bool atn
+ 	wd->wd_phase = 0;
+ 	wd->wdregs[WD_COMMAND_PHASE] = 0;
+ 
+-	scsi = wd->scsi = wds->scsis[wd->wdregs[WD_DESTINATION_ID] & 7];
++	scsi = wd->scsi = wd_addressed_lun(wds, wd);
+ 	if (!scsi || (wd->wdregs[WD_DESTINATION_ID] & 7) == 7) {
+ #if WD33C93_DEBUG > 0
+ 		write_log (_T("%s no drive\n"), WD33C93);
+@@ -1490,7 +1505,10 @@ void wdscsi_put (struct wd_chip_state *wd, struct wd_state *wds, uae_u8 d)
+ 		}
+ 	} else if (wd->sasr == WD_COMMAND) {
+ 		wd->wd_busy = true;
+-		write_comm_pipe_u32(&wds->requests, makecmd(wds->scsis[wd->wdregs[WD_DESTINATION_ID] & 7], 0, d), 1);
++		struct scsi_data *addressed = wd->scsi;
++		if (d == WD_CMD_SEL || d == WD_CMD_SEL_ATN || d == WD_CMD_SEL_XFER || d == WD_CMD_SEL_ATN_XFER)
++			addressed = wd_addressed_lun(wds, wd);
++		write_comm_pipe_u32(&wds->requests, makecmd(addressed, 0, d), 1);
+ 		if (wd->scsi && wd->scsi->cd_emu_unit >= 0)
+ 			gui_flicker_led (LED_CD, wd->scsi->id, 1);
+ 	}
+@@ -3290,10 +3308,17 @@ void init_wd_scsi (struct wd_state *wd)
+ 
+ void a3000_add_scsi_unit (int ch, struct uaedev_config_info *ci, struct romconfig *rc)
+ {
++	if (ch >= 8 + 2 + 7 * 8) return;
+ 	struct wd_state *wd = allocscsi(&wd_a3000, rc, ch);
+ 	if (!wd || ch < 0)
+ 		return;
+ 	add_scsi_device(&wd->scsis[ch], ch, ci, rc);
++	if (wd->scsis[ch] && wd->scsis[ch]->hfd) {
++		int lun = ch >= 10 ? (ch - 10) / 8 + 1 : 0;
++		int target = ch >= 10 ? (ch - 10) % 8 : ch;
++		wd->scsis[ch]->hfd->hfd.virtual_scsi_lun = lun;
++		write_log(_T("WD_LUN_BACKEND target=%d lun=%d slot=%d image=%s\n"), target, lun, ch, ci->rootdir);
++	}
+ }
+ 
+ void a3000scsi_reset (void)
+diff --git a/src/cfgfile.cpp b/src/cfgfile.cpp
+index b5da787..c590212 100644
+--- a/src/cfgfile.cpp
++++ b/src/cfgfile.cpp
+@@ -911,7 +911,10 @@ static void write_filesys_config (struct uae_prefs *p, struct zfile *f)
+ 			str1 = cfgfile_put_multipath (&p->path_hardfile, ci->rootdir);
+ 		}
+ 		int ct = ci->controller_type;
+-		if (ct >= HD_CONTROLLER_TYPE_SCSI_EXPANSION_FIRST && ct <= HD_CONTROLLER_TYPE_SCSI_LAST) {
++		if ((ct == HD_CONTROLLER_TYPE_SCSI_AUTO || ct == HD_CONTROLLER_TYPE_SCSI_A3000) && ci->controller_unit >= 10) {
++			int slot = ci->controller_unit - 10;
++			_stprintf(hdcs, _T("scsi%d@%d"), slot % 8, slot / 8 + 1);
++		} else if (ct >= HD_CONTROLLER_TYPE_SCSI_EXPANSION_FIRST && ct <= HD_CONTROLLER_TYPE_SCSI_LAST) {
+ 			_stprintf(hdcs, _T("scsi%d_%s"), ci->controller_unit, expansionroms[ct - HD_CONTROLLER_TYPE_SCSI_EXPANSION_FIRST].name);
+ 		} else if (ct >= HD_CONTROLLER_TYPE_IDE_EXPANSION_FIRST && ct <= HD_CONTROLLER_TYPE_IDE_LAST) {
+ 			_stprintf(hdcs, _T("ide%d_%s"), ci->controller_unit, expansionroms[ct - HD_CONTROLLER_TYPE_IDE_EXPANSION_FIRST].name);
+@@ -3609,6 +3612,13 @@ static void get_filesys_controller (const TCHAR *hdc, int *type, int *typenum, i
+ 	write_log(" - HD_CONTROLLER_TYPE_SCSI_AUTO\n");
+ #endif
+ 		hdunit = hdc[4] - '0';
++		if (_tcslen(hdc) == 7 && hdc[5] == '@' &&
++			hdunit >= 0 && hdunit < 7 && hdc[6] >= '1' && hdc[6] <= '7') {
++			*type = HD_CONTROLLER_TYPE_SCSI_A3000;
++			*typenum = 0;
++			*num = 10 + (hdc[6] - '1') * 8 + hdunit;
++			return;
++		}
+ 		if (hdunit < 0 || hdunit >= 8 + 2)
+ 			hdunit = 0;
+ 	}
+diff --git a/src/hardfile.cpp b/src/hardfile.cpp
+index 5c3d072..565a998 100644
+--- a/src/hardfile.cpp
++++ b/src/hardfile.cpp
+@@ -1213,7 +1213,7 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 		if (lun)
+ 			goto sasi_nodisk;
+ 	}
+-	if (cmd != 0x03 && cmd != 0x12 && lun) {
++	if (cmd != 0x03 && cmd != 0x12 && lun != hfd->virtual_scsi_lun) {
+ 		status = 2; /* CHECK CONDITION */
+ 		s[0] = 0x70;
+ 		s[2] = 5; /* ILLEGAL REQUEST */
+@@ -1299,7 +1299,7 @@ int scsi_hd_emulate (struct hardfiledata *hfd, struct hd_hardfiledata *hdhfd, ua
+ 			if ((cmdbuf[1] & 1) || cmdbuf[2] != 0)
+ 				goto err;
+ 			int alen = (cmdbuf[3] << 8) | cmdbuf[4];
+-			if (lun != 0) {
++			if (lun != hfd->virtual_scsi_lun) {
+ 				r[0] = 0x7f;
+ 			} else {
+ 				r[0] = 0;
+diff --git a/src/include/a2091.h b/src/include/a2091.h
+index f59b488..9d851f3 100644
+--- a/src/include/a2091.h
++++ b/src/include/a2091.h
+@@ -88,7 +88,9 @@ struct wd_state {
+ 
+ 	// unit 8,9 = ST-506 (A2090)
+ 	// unit 8 = XT (A2091)
+-	struct scsi_data *scsis[8 + 2];
++	/* Slots 0..7 are LUN 0; 8/9 retain XT/ST-506. Slots 10..65
++	 * hold target + 8*(LUN-1), for independently backed LUNs 1..7. */
++	struct scsi_data *scsis[8 + 2 + 7 * 8];
+ 
+ 	bool cdtv;
+ 
+diff --git a/src/include/filesys.h b/src/include/filesys.h
+index c81c4ee..8e0a8c2 100644
+--- a/src/include/filesys.h
++++ b/src/include/filesys.h
+@@ -31,6 +31,7 @@ struct hdf_cache
+ };
+ 
+ struct hardfiledata {
++	int virtual_scsi_lun; /* Address of this independently backed SCSI LUN. */
+     uae_u64 virtsize; // virtual size
+     uae_u64 physsize; // physical size (dynamic disk)
+     uae_u64 offset;

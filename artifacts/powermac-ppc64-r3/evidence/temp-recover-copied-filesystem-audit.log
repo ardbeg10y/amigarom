@@ -1,0 +1,20 @@
+fsck.fat 4.2 (2021-01-31)
+Checking we can access the last sector of the filesystem
+Boot sector contents:
+System ID "mkfs.fat"
+Media byte 0xf8 (hard disk)
+       512 bytes per logical sector
+       512 bytes per cluster
+         1 reserved sector
+First FAT starts at byte 512 (sector 1)
+         2 FATs, 16 bit entries
+     32768 bytes per FAT (= 64 sectors)
+Root directory starts at byte 66048 (sector 129)
+       512 root directory entries
+Data area starts at byte 82432 (sector 161)
+     16223 data clusters (8306176 bytes)
+32 sectors/track, 2 heads
+         0 hidden sectors
+     16384 sectors total
+Checking for unused clusters.
+/home/jsopanen/.cache/amigarom/ppc64-fat-r3-final/temp-recover-copied-partition.img: 9 files, 8/16223 clusters
