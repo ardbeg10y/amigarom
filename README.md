@@ -3,12 +3,15 @@
 Source build and emulator validation toward a universal open-source classic
 68k Amiga ROM.
 
-**AROS Universal Kickstart r5** fixes a Deluxe Paint V bitmap ownership
-fault and passes a mouse drawing and ILBM round trip in FS-UAE. DPlayer
-passes playback with the included AROS disk libraries.
-The classic 68k package covers A500 through A4000T and CD32, with a
-companion image for CDTV.
-[ROM files and setup](artifacts/universal-kickstart-r5/README.md) ·
+**AROS Universal Kickstart r6** passes all 788 guest checks across 33 combined-ROM
+classic emulator runs (68000/68010/68020/68030/68040/68060, A500–A4000T, CD32,
+and CDTV), 5/5 clean-build regression profiles, Desert Dream on A500+ 1 MiB Chip
+RAM (`MaxLocMem`/`MaxExtMem`), simultaneous 4-volume DOS on A4000T NCR and A3000
+WD multi-LUN (plus sparse target/LUN `1:0, 1:2, 3:4, 5:6`), explicit peripheral
+checks (including Paula audio capture), and 20/20 Exec/Timer/DOS/Intuition/GadTools
+ABI checks. It also includes 17 pre-split physical EPROM/Flash images, a full
+linked-component license inventory (`cdvdfs_excluded: true`), and `SHA256SUMS`.
+[r6 ROM files, physical images, and setup](artifacts/universal-kickstart-r6/README.md) ·
 [Classic emulator compatibility](analysis/UNIVERSAL-KICKSTART.md) ·
 [Disc operation tests](analysis/DISC-OPERATIONS.md).
 The [application compatibility report](analysis/APPLICATION-COMPATIBILITY.md)

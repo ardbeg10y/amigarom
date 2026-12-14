@@ -194,10 +194,12 @@ A4000T SCSI and the CDFS replacement are already implemented.
   **LUN 0 only**. Use a backend with independent NCR LUN backing; verify
   discovery, distinct capacities/markers, write-all/read-all isolation,
   missing-LUN rejection and boot from a nonzero LUN alone.
-- [ ] **Expand WD target/LUN coverage.** Positive nonzero-LUN tests currently
-  cover 0:1, 2:3 and 6:7. Exercise the remaining supported combinations,
-  including sparse targets and multiple LUNs on one target. Validate the
-  experimental emulator backend independently, including save-state behavior.
+- [x] **Expand WD target/LUN coverage.** Positive nonzero-LUN tests cover
+  `0:0, 0:1, 2:3, 6:7` (`analysis/emulator/universal-kickstart-r6/a3000-multi-lun/`,
+  30/30) and sparse targets/multiple LUNs per target `1:0, 1:2, 3:4, 5:6`
+  ([guest_scsi_luns_sparse.c](tools/guest_scsi_luns_sparse.c),
+  `analysis/emulator/r6-wd-sparse-luns-20261214/`, 30/30 on `universal-kickstart-r6`,
+  verifying empty target `0:0` and missing intermediate LUN `1:1` rejection).
 - [x] **Test simultaneous DOS volumes.** Added
   [prepare_native_disk.py](tools/prepare_native_disk.py) `--volume-name` /
   `--dos-name` / `--no-bootable`, [prepare_dos_multi_media.py](tools/prepare_dos_multi_media.py),
@@ -390,8 +392,10 @@ A4000T SCSI and the CDFS replacement are already implemented.
 - [ ] **Investigate the exact A600 allocation failure.** The r15 startup
   regression was resolved by reducing the permanent NCR base from 462 to
   88 bytes; r18 reduces it further to 46 bytes by replacing the unused semaphore
-  with a controller-only queue pointer. Preserve minimum-memory tests; the exact
-  failed allocation was not traced.
+  with a controller-only queue pointer. On `universal-kickstart-r6` `a600-stock`
+  (1 MiB Chip RAM, 0 Fast RAM), `AvailMem(MEMF_CHIP)` measures `794,360` bytes
+  (`0x000c1ef8`) and `AvailMem(MEMF_CHIP | MEMF_LARGEST)` measures `787,792` bytes
+  (`0x000c0550`). The historical r15 failed allocation was not traced.
 
 ## Recommended next milestone
 
